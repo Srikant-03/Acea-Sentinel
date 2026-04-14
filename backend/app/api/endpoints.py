@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, validator
 from typing import Optional
@@ -23,6 +23,8 @@ from app.core.filesystem import (
     archive_project,
     BASE_PROJECTS_DIR
 )
+
+from app.core.auth import require_auth, create_access_token
 
 router = APIRouter()
 
@@ -71,6 +73,32 @@ class FileScanRequest(BaseModel):
     file_path: str
 
 
+# ========================= AUTHENTICATION =========================
+
+class APIKeyRequest(BaseModel):
+    api_key: str = Field(..., description="API key for authentication")
+
+@router.post("/auth/token")
+async def login(request: APIKeyRequest):
+    """
+    Exchange an API key for a JWT access token.
+    
+    The API key must match the JWT_SECRET configured in .env.
+    Returns a Bearer token for authenticating subsequent requests.
+    """
+    from app.core.config import settings
+    
+    if request.api_key != settings.JWT_SECRET:
+        raise HTTPException(status_code=401, detail="Invalid API key")
+    
+    token = create_access_token(data={"sub": "acea_user", "role": "admin"})
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
+    }
+
+
 # ========================= HELPERS =========================
 
 def _load_blueprint(project_id: str) -> dict:
@@ -100,21 +128,21 @@ def check_command(cmd: str) -> bool:
 
 # ========================= CORE AGENTS =========================
 
-@router.post("/architect/design")
+@router.post("/architect/design", dependencies=[Depends(require_auth)])
 async def run_architect(request: PromptRequest):
     agent = ArchitectAgent()
     result = await agent.design_system(request.prompt)
     return result
 
 
-@router.post("/virtuoso/generate")
+@router.post("/virtuoso/generate", dependencies=[Depends(require_auth)])
 async def run_virtuoso(request: CodeGenRequest):
     agent = VirtuosoAgent()
     code = await agent.generate_code(request.file_path, request.description)
     return {"code": code}
 
 
-@router.post("/sentinel/audit")
+@router.post("/sentinel/audit", dependencies=[Depends(require_auth)])
 async def run_sentinel(request: AuditRequest):
     agent = SentinelAgent()
     return await agent.audit_code(request.file_path, request.code)
@@ -146,7 +174,7 @@ class AutonomousRequest(BaseModel):
         return v
 
 
-@router.post("/autonomous/execute")
+@router.post("/autonomous/execute", dependencies=[Depends(require_auth)])
 async def autonomous_execute(request: AutonomousRequest):
     """
     Main entry point for autonomous execution on existing repositories.
@@ -284,7 +312,7 @@ async def autonomous_execute(request: AutonomousRequest):
 
 # ========================= CHECKPOINT & RESUME =========================
 
-@router.get("/checkpoints")
+@router.get("/checkpoints", dependencies=[Depends(require_auth)])
 async def list_checkpoints():
     """List all available checkpoints."""
     from app.core.persistence import get_checkpoint_manager
@@ -299,7 +327,7 @@ async def list_checkpoints():
     }
 
 
-@router.get("/checkpoints/{job_id}")
+@router.get("/checkpoints/{job_id}", dependencies=[Depends(require_auth)])
 async def get_checkpoint(job_id: str):
     """Get checkpoint details."""
     from app.core.persistence import get_checkpoint_manager
@@ -317,7 +345,7 @@ async def get_checkpoint(job_id: str):
     }
 
 
-@router.post("/resume/{job_id}")
+@router.post("/resume/{job_id}", dependencies=[Depends(require_auth)])
 async def resume_execution(job_id: str):
     """
     Resume execution from checkpoint using ResumeEngine.
@@ -389,7 +417,7 @@ async def resume_execution(job_id: str):
     }
 
 
-@router.delete("/checkpoints/{job_id}")
+@router.delete("/checkpoints/{job_id}", dependencies=[Depends(require_auth)])
 async def delete_checkpoint(job_id: str):
     """Delete checkpoint after manual cancellation."""
     from app.core.persistence import get_checkpoint_manager
@@ -406,7 +434,7 @@ async def delete_checkpoint(job_id: str):
 
 # ========================= THOUGHT SIGNATURES =========================
 
-@router.get("/signatures/{project_id}")
+@router.get("/signatures/{project_id}", dependencies=[Depends(require_auth)])
 async def get_signatures(project_id: str):
     """
     Get all thought signatures for a project.
@@ -433,7 +461,7 @@ async def get_signatures(project_id: str):
     }
 
 
-@router.get("/signatures/{project_id}/{signature_id}")
+@router.get("/signatures/{project_id}/{signature_id}", dependencies=[Depends(require_auth)])
 async def get_signature_detail(project_id: str, signature_id: str):
     """Get detailed view of single signature."""
     from app.core.persistence import get_checkpoint_manager
@@ -458,7 +486,7 @@ async def get_signature_detail(project_id: str, signature_id: str):
 
 # ========================= ARTIFACTS =========================
 
-@router.get("/artifacts/{job_id}")
+@router.get("/artifacts/{job_id}", dependencies=[Depends(require_auth)])
 async def get_artifact_report(job_id: str):
     """Get complete artifact report for a job."""
     from pathlib import Path
@@ -476,7 +504,7 @@ async def get_artifact_report(job_id: str):
     return report
 
 
-@router.get("/artifacts/{job_id}/download")
+@router.get("/artifacts/{job_id}/download", dependencies=[Depends(require_auth)])
 async def download_artifacts(job_id: str):
     """Download all artifacts as ZIP."""
     from pathlib import Path
@@ -511,7 +539,7 @@ async def download_artifacts(job_id: str):
 
 # ========================= METRICS & STRATEGY DASHBOARD (G16) =========================
 
-@router.get("/metrics/{job_id}")
+@router.get("/metrics/{job_id}", dependencies=[Depends(require_auth)])
 async def get_job_metrics(job_id: str):
     """
     Returns MetricsCollector summary for the given job.
@@ -546,7 +574,7 @@ async def get_job_metrics(job_id: str):
     }
 
 
-@router.get("/strategy/{job_id}")
+@router.get("/strategy/{job_id}", dependencies=[Depends(require_auth)])
 async def get_strategy_history(job_id: str):
     """
     Returns StrategyEngine attempt history for the given job.
@@ -587,7 +615,7 @@ async def get_strategy_history(job_id: str):
 
 # ========================= DEBUG & DOCUMENTATION =========================
 
-@router.post("/debug/{project_id}")
+@router.post("/debug/{project_id}", dependencies=[Depends(require_auth)])
 async def debug_project(project_id: str):
     """
     AI-powered debug analysis for a project.
@@ -655,7 +683,7 @@ async def debug_project(project_id: str):
         raise HTTPException(500, f"Debug analysis failed: {str(e)}")
 
 
-@router.post("/generate-docs/{project_id}")
+@router.post("/generate-docs/{project_id}", dependencies=[Depends(require_auth)])
 async def generate_docs(project_id: str):
     """
     Generate README.md documentation for a project.
@@ -710,12 +738,12 @@ async def generate_docs(project_id: str):
 
 # ========================= FILESYSTEM =========================
 
-@router.get("/projects/{project_id}/files")
+@router.get("/projects/{project_id}/files", dependencies=[Depends(require_auth)])
 async def get_project_files(project_id: str):
     return read_project_files(project_id)
 
 
-@router.get("/projects/{project_id}/files/content")
+@router.get("/projects/{project_id}/files/content", dependencies=[Depends(require_auth)])
 async def get_file_content(project_id: str, path: str):
     content = read_file(project_id, path)
     if content is None:
@@ -723,14 +751,14 @@ async def get_file_content(project_id: str, path: str):
     return {"content": content}
 
 
-@router.put("/projects/{project_id}/files")
+@router.put("/projects/{project_id}/files", dependencies=[Depends(require_auth)])
 async def update_file(project_id: str, request: UpdateFileRequest):
     if not update_file_content(project_id, request.path, request.content):
         raise HTTPException(500, "Failed to update file")
     return {"status": "updated"}
 
 
-@router.delete("/projects/{project_id}/files")
+@router.delete("/projects/{project_id}/files", dependencies=[Depends(require_auth)])
 async def delete_file_endpoint(project_id: str, path: str):
     from app.core.filesystem import delete_file
     from app.services.e2b_vscode_service import get_e2b_vscode_service
@@ -746,7 +774,7 @@ async def delete_file_endpoint(project_id: str, path: str):
     return {"status": "deleted"}
 
 
-@router.get("/projects/{project_id}/download")
+@router.get("/projects/{project_id}/download", dependencies=[Depends(require_auth)])
 async def download_project(project_id: str):
     zip_path = archive_project(project_id)
     if not zip_path or not os.path.exists(zip_path):
@@ -756,7 +784,7 @@ async def download_project(project_id: str):
 
 # ========================= AI FILE EDIT =========================
 
-@router.post("/update-file-ai/{project_id}")
+@router.post("/update-file-ai/{project_id}", dependencies=[Depends(require_auth)])
 async def ai_update_file(project_id: str, request: AIUpdateRequest):
     from app.services.smart_orchestrator import get_smart_orchestrator
 
@@ -775,7 +803,7 @@ async def ai_update_file(project_id: str, request: AIUpdateRequest):
 
 # ========================= EXECUTION (E2B) =========================
 
-@router.post("/execute/{project_id}")
+@router.post("/execute/{project_id}", dependencies=[Depends(require_auth)])
 async def execute_project(project_id: str):
     from app.services.e2b_vscode_service import get_e2b_vscode_service
     blueprint = _load_blueprint(project_id)
@@ -783,21 +811,21 @@ async def execute_project(project_id: str):
     return await e2b.create_vscode_environment(project_id, blueprint)
 
 
-@router.get("/logs/{project_id}")
+@router.get("/logs/{project_id}", dependencies=[Depends(require_auth)])
 async def get_logs(project_id: str):
     from app.services.e2b_vscode_service import get_e2b_vscode_service
     e2b = get_e2b_vscode_service()
     return {"logs": await e2b.get_logs(project_id)}
 
 
-@router.post("/stop/{project_id}")
+@router.post("/stop/{project_id}", dependencies=[Depends(require_auth)])
 async def stop_project(project_id: str):
     from app.services.e2b_vscode_service import get_e2b_vscode_service
     e2b = get_e2b_vscode_service()
     return await e2b.stop_sandbox(project_id)
 
 
-@router.post("/vscode/stop/{project_id}")
+@router.post("/vscode/stop/{project_id}", dependencies=[Depends(require_auth)])
 async def stop_vscode_project(project_id: str):
     """Alias for stop_project to match frontend expectation."""
     return await stop_project(project_id)
@@ -805,7 +833,7 @@ async def stop_vscode_project(project_id: str):
 
 # ========================= TESTING AGENT =========================
 
-@router.post("/test/{project_id}")
+@router.post("/test/{project_id}", dependencies=[Depends(require_auth)])
 async def test_project(project_id: str, request: TestGenerationRequest):
     from app.agents.testing_agent import TestingAgent
 
@@ -831,7 +859,7 @@ async def test_project(project_id: str, request: TestGenerationRequest):
 
 # ========================= BROWSER VALIDATION =========================
 
-@router.post("/validate-browser/{project_id}")
+@router.post("/validate-browser/{project_id}", dependencies=[Depends(require_auth)])
 async def validate_browser(project_id: str, request: BrowserValidationRequest):
     from app.services.e2b_vscode_service import get_e2b_vscode_service
     from app.agents.browser_validation_agent import BrowserValidationAgent
@@ -852,7 +880,7 @@ async def validate_browser(project_id: str, request: BrowserValidationRequest):
     )
 
 
-@router.post("/validate-browser/url")
+@router.post("/validate-browser/url", dependencies=[Depends(require_auth)])
 async def validate_url(request: URLValidationRequest):
     from app.agents.browser_validation_agent import BrowserValidationAgent
 
@@ -867,7 +895,7 @@ async def validate_url(request: URLValidationRequest):
     )
 
 
-@router.post("/preview-browser-test/{project_id}")
+@router.post("/preview-browser-test/{project_id}", dependencies=[Depends(require_auth)])
 async def run_preview_browser_test(project_id: str, request: BrowserValidationRequest):
     """
     Run browser validation on the live preview (REST alternative to Socket.IO).
@@ -880,7 +908,7 @@ async def run_preview_browser_test(project_id: str, request: BrowserValidationRe
 
 # ========================= SECURITY =========================
 
-@router.post("/security-scan/{project_id}")
+@router.post("/security-scan/{project_id}", dependencies=[Depends(require_auth)])
 async def security_scan(project_id: str):
     if not check_command("bandit --version"):
         raise HTTPException(500, "bandit not installed on server")
@@ -890,7 +918,7 @@ async def security_scan(project_id: str):
     return await sentinel.batch_audit(files)
 
 
-@router.post("/security-scan/{project_id}/file")
+@router.post("/security-scan/{project_id}/file", dependencies=[Depends(require_auth)])
 async def security_scan_file(project_id: str, request: FileScanRequest):
     if not check_command("bandit --version"):
         raise HTTPException(500, "bandit not installed on server")
@@ -900,7 +928,7 @@ async def security_scan_file(project_id: str, request: FileScanRequest):
     return await sentinel.audit_code(request.file_path, content)
 
 
-@router.get("/security-scan/{project_id}/report")
+@router.get("/security-scan/{project_id}/report", dependencies=[Depends(require_auth)])
 async def security_report(project_id: str):
     files = read_project_files(project_id)
     sentinel = SentinelAgent()
@@ -919,7 +947,7 @@ async def security_report(project_id: str):
 class PreviewRequest(BaseModel):
     timeout_minutes: int = 30
 
-@router.post("/preview/{project_id}")
+@router.post("/preview/{project_id}", dependencies=[Depends(require_auth)])
 async def create_preview_session(project_id: str, request: PreviewRequest = None):
     """Create a managed preview session with semantic URL."""
     from app.services.e2b_vscode_service import get_e2b_vscode_service
@@ -950,7 +978,7 @@ async def create_preview_session(project_id: str, request: PreviewRequest = None
     }
 
 
-@router.get("/preview/{session_id}/info")
+@router.get("/preview/{session_id}/info", dependencies=[Depends(require_auth)])
 async def get_preview_info(session_id: str):
     """Get information about a preview session."""
     from app.services.preview_proxy_service import get_preview_proxy_service
@@ -964,7 +992,7 @@ async def get_preview_info(session_id: str):
     return session.to_dict()
 
 
-@router.delete("/preview/{session_id}")
+@router.delete("/preview/{session_id}", dependencies=[Depends(require_auth)])
 async def terminate_preview_session(session_id: str):
     """Terminate a preview session."""
     from app.services.preview_proxy_service import get_preview_proxy_service
@@ -983,7 +1011,7 @@ async def terminate_preview_session(session_id: str):
 class StudioModeRequest(BaseModel):
     timeout_minutes: int = 60
 
-@router.post("/studio/{project_id}")
+@router.post("/studio/{project_id}", dependencies=[Depends(require_auth)])
 async def activate_studio_mode(project_id: str, request: StudioModeRequest = None):
     """Activate Studio/Coder Mode with full desktop environment."""
     from app.services.e2b_desktop_service import get_e2b_desktop_service
@@ -1033,7 +1061,7 @@ async def activate_studio_mode(project_id: str, request: StudioModeRequest = Non
     return result
 
 
-@router.get("/studio/{project_id}")
+@router.get("/studio/{project_id}", dependencies=[Depends(require_auth)])
 async def get_studio_status(project_id: str):
     """Get status of Studio Mode session."""
     from app.services.e2b_desktop_service import get_e2b_desktop_service
@@ -1050,7 +1078,7 @@ async def get_studio_status(project_id: str):
     }
 
 
-@router.post("/studio/{project_id}/extend")
+@router.post("/studio/{project_id}/extend", dependencies=[Depends(require_auth)])
 async def extend_studio_session(project_id: str, request: StudioModeRequest = None):
     """Extend Studio Mode session time."""
     from app.services.e2b_desktop_service import get_e2b_desktop_service
@@ -1067,7 +1095,7 @@ async def extend_studio_session(project_id: str, request: StudioModeRequest = No
     return result
 
 
-@router.delete("/studio/{project_id}")
+@router.delete("/studio/{project_id}", dependencies=[Depends(require_auth)])
 async def deactivate_studio_mode(project_id: str):
     """Deactivate Studio Mode and return to Preview Mode."""
     from app.services.e2b_desktop_service import get_e2b_desktop_service
@@ -1081,7 +1109,7 @@ async def deactivate_studio_mode(project_id: str):
     return {"status": "deactivated", "mode": "preview"}
 
 
-@router.post("/studio/{project_id}/sync")
+@router.post("/studio/{project_id}/sync", dependencies=[Depends(require_auth)])
 async def sync_files_from_studio(project_id: str):
     """
     Sync files from Studio Mode sandbox back to backend.
@@ -1121,7 +1149,7 @@ class StudioCommandRequest(BaseModel):
     timeout: int = 60
 
 
-@router.post("/studio/{project_id}/command")
+@router.post("/studio/{project_id}/command", dependencies=[Depends(require_auth)])
 async def run_studio_command(project_id: str, request: StudioCommandRequest):
     """Run a command in the Studio Mode sandbox."""
     from app.services.e2b_desktop_service import get_e2b_desktop_service
@@ -1142,7 +1170,7 @@ async def run_studio_command(project_id: str, request: StudioCommandRequest):
     return result
 
 
-@router.post("/studio/{project_id}/dev-server")
+@router.post("/studio/{project_id}/dev-server", dependencies=[Depends(require_auth)])
 async def start_studio_dev_server(project_id: str, port: int = 3000):
     """Start development server in Studio Mode."""
     from app.services.e2b_desktop_service import get_e2b_desktop_service
@@ -1157,7 +1185,7 @@ async def start_studio_dev_server(project_id: str, port: int = 3000):
     return result
 
 
-@router.get("/studio/{project_id}/files")
+@router.get("/studio/{project_id}/files", dependencies=[Depends(require_auth)])
 async def get_studio_files(project_id: str):
     """Get file tree from Studio Mode sandbox."""
     from app.services.e2b_desktop_service import get_e2b_desktop_service
@@ -1177,7 +1205,7 @@ class StudioFileRequest(BaseModel):
     content: Optional[str] = None
 
 
-@router.get("/studio/{project_id}/file")
+@router.get("/studio/{project_id}/file", dependencies=[Depends(require_auth)])
 async def read_studio_file(project_id: str, path: str):
     """Read a file from Studio Mode sandbox."""
     from app.services.e2b_desktop_service import get_e2b_desktop_service
@@ -1196,7 +1224,7 @@ async def read_studio_file(project_id: str, path: str):
     return {"path": path, "content": content}
 
 
-@router.put("/studio/{project_id}/file")
+@router.put("/studio/{project_id}/file", dependencies=[Depends(require_auth)])
 async def write_studio_file(project_id: str, request: StudioFileRequest):
     """Write a file to Studio Mode sandbox."""
     from app.services.e2b_desktop_service import get_e2b_desktop_service
@@ -1222,7 +1250,7 @@ async def write_studio_file(project_id: str, request: StudioFileRequest):
     return {"status": "written", "path": request.path}
 
 
-@router.post("/studio/{project_id}/heartbeat")
+@router.post("/studio/{project_id}/heartbeat", dependencies=[Depends(require_auth)])
 async def studio_heartbeat(project_id: str):
     """
     Record activity heartbeat to prevent idle suspension.
@@ -1246,7 +1274,7 @@ async def studio_heartbeat(project_id: str):
     }
 
 
-@router.post("/studio/{project_id}/resume")
+@router.post("/studio/{project_id}/resume", dependencies=[Depends(require_auth)])
 async def resume_studio_session(project_id: str):
     """Resume a suspended Studio Mode session."""
     from app.services.e2b_desktop_service import get_e2b_desktop_service
@@ -1267,7 +1295,7 @@ async def resume_studio_session(project_id: str):
 
 # ========================= VISUAL ARTIFACTS (ACEA SENTINEL) =========================
 
-@router.get("/visual-artifacts/{project_id}")
+@router.get("/visual-artifacts/{project_id}", dependencies=[Depends(require_auth)])
 async def get_visual_artifacts(project_id: str):
     """Get visual artifacts captured by Watcher agent."""
     from app.services.preview_proxy_service import get_preview_proxy_service
@@ -1286,7 +1314,7 @@ async def get_visual_artifacts(project_id: str):
     return artifacts
 
 
-@router.post("/visual-qa/{project_id}")
+@router.post("/visual-qa/{project_id}", dependencies=[Depends(require_auth)])
 async def trigger_visual_qa(project_id: str):
     """Trigger Gemini Vision analysis on current preview."""
     from app.agents.watcher import WatcherAgent
@@ -1325,7 +1353,7 @@ class ReleaseRequest(BaseModel):
     generate_cicd: bool = True
 
 
-@router.post("/release/{project_id}")
+@router.post("/release/{project_id}", dependencies=[Depends(require_auth)])
 async def prepare_release(project_id: str, request: ReleaseRequest = None):
     """
     Prepare project for release with deployment artifacts.
@@ -1368,7 +1396,7 @@ async def prepare_release(project_id: str, request: ReleaseRequest = None):
     return report.to_dict()
 
 
-@router.get("/release/{project_id}/download")
+@router.get("/release/{project_id}/download", dependencies=[Depends(require_auth)])
 async def download_release(project_id: str):
     """Download project as ZIP archive with all generated artifacts."""
     from app.agents.release import ReleaseAgent
