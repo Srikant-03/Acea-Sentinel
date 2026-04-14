@@ -18,21 +18,19 @@ def test_config_fixes():
     assert str(settings.PROJECTS_DIR).startswith(expected_root), \
         f"PROJECTS_DIR {settings.PROJECTS_DIR} should start with tempdir {expected_root}"
 
-    # check JWT_SECRET loaded from env or default
-    # In test env, it might be default unless set
-    assert settings.JWT_SECRET is not None
+    # check JWT secret is available (via property, not raw field)
+    assert settings.jwt_secret_key is not None
+    assert len(settings.jwt_secret_key) >= 32
 
-def test_debug_endpoint_missing_project():
-    """Verify debug endpoint returns 404 for missing project."""
+def test_debug_endpoint_requires_auth():
+    """Verify debug endpoint returns 401 without auth token."""
     response = client.post("/debug/non_existent_project_id_12345")
-    assert response.status_code == 404
-    assert "Project not found" in response.json()["detail"]
+    assert response.status_code == 401
 
-def test_generate_docs_endpoint_missing_project():
-    """Verify generate-docs endpoint returns 404 for missing project."""
+def test_generate_docs_endpoint_requires_auth():
+    """Verify generate-docs endpoint returns 401 without auth token."""
     response = client.post("/generate-docs/non_existent_project_id_12345")
-    assert response.status_code == 404
-    assert "Project not found" in response.json()["detail"]
+    assert response.status_code == 401
 
 def test_model_client_delegation():
     """Verify local_model.HybridModelClient delegates to core client."""

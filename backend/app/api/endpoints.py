@@ -88,7 +88,7 @@ async def login(request: APIKeyRequest):
     """
     from app.core.config import settings
     
-    if request.api_key != settings.JWT_SECRET:
+    if request.api_key != settings.jwt_secret_key:
         raise HTTPException(status_code=401, detail="Invalid API key")
     
     token = create_access_token(data={"sub": "acea_user", "role": "admin"})

@@ -1,10 +1,15 @@
 # ACEA Sentinel - Production Configuration
 
 import os
+import secrets
 import tempfile
 from pydantic_settings import BaseSettings
 from typing import Optional, List
 from pathlib import Path
+
+# Ephemeral dev-only secret — regenerated each process start.
+# Production MUST use JWT_SECRET env var instead.
+_DEV_JWT_SECRET = secrets.token_hex(32)
 
 
 class Settings(BaseSettings):
@@ -49,13 +54,30 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379"
     USE_REDIS_PERSISTENCE: bool = False
     
-    # Security — loaded from .env; falls back to a dev-only default with warning
-    JWT_SECRET: str = os.environ.get(
-        "JWT_SECRET",
-        "supersecretkey_change_me_in_production"  # WARN: override in .env for production
-    )
+    # Security — MUST be set via environment variable in production.
+    # In development, a random ephemeral secret is generated per process.
+    JWT_SECRET: str = ""
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    
+    @property
+    def jwt_secret_key(self) -> str:
+        """
+        Returns the active JWT signing key.
+        
+        Production: requires JWT_SECRET env var — refuses to start without it.
+        Development: falls back to a per-process random secret (sessions
+                     won't survive restarts, which is acceptable for dev).
+        """
+        if self.JWT_SECRET:
+            return self.JWT_SECRET
+        if self.is_production:
+            raise RuntimeError(
+                "JWT_SECRET environment variable is required in production. "
+                "Generate one with: python -c \"import secrets; print(secrets.token_hex(32))\""
+            )
+        # Dev-only: ephemeral random secret (generated once at import time)
+        return _DEV_JWT_SECRET
     
     # ========== PHASE 3: PRODUCTION CONFIG ==========
     
