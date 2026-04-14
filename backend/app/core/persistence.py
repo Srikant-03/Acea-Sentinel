@@ -1,6 +1,5 @@
 import os
 import json
-import pickle
 import asyncio
 import tempfile
 from typing import Any, AsyncIterator, Dict, Optional, Sequence, Tuple, List
@@ -43,7 +42,7 @@ class InMemorySaver(LangGraphMemorySaver):
 class LangGraphRedisSaver(BaseCheckpointSaver):
     """
     Redis-based CheckpointSaver implementation for LangGraph.
-    Stores checkpoints in Redis using Pickle serialization.
+    Stores checkpoints in Redis using JSON serialization.
     """
     def __init__(self, url: str, key_prefix: str = "checkpoint"):
         super().__init__()
@@ -60,8 +59,15 @@ class LangGraphRedisSaver(BaseCheckpointSaver):
             data = await self.client.get(key)
             if not data:
                 return None
-                
-            return pickle.loads(data)
+            
+            # Deserialize from JSON (safe — no code execution risk)
+            parsed = json.loads(data)
+            return CheckpointTuple(
+                config=parsed["config"],
+                checkpoint=parsed["checkpoint"],
+                metadata=parsed.get("metadata", {}),
+                parent_config=parsed.get("parent_config"),
+            )
         except Exception as e:
             print(f"AsyncRedisSaver [GET] Error: {e}")
             return None # Fail gracefully to empty state
@@ -78,20 +84,21 @@ class LangGraphRedisSaver(BaseCheckpointSaver):
             thread_id = config["configurable"]["thread_id"]
             key = f"{self.key_prefix}:{thread_id}"
 
-            # Sanitize config to remove unpickleable objects (like stream_writer)
+            # Sanitize config to remove non-serializable objects (like stream_writer)
             safe_config = config.copy()
             if "configurable" in safe_config:
                 safe_config["configurable"] = {k: v for k, v in safe_config["configurable"].items() 
                                              if isinstance(v, (str, int, float, bool, list, dict, tuple, type(None)))}
             
-            # Store tuple data
-            data = pickle.dumps(
-                CheckpointTuple(
-                    config=safe_config,
-                    checkpoint=checkpoint,
-                    metadata=metadata,
-                    parent_config=safe_config 
-                )
+            # Serialize to JSON (safe — produces only data, never executable objects)
+            data = json.dumps(
+                {
+                    "config": safe_config,
+                    "checkpoint": checkpoint,
+                    "metadata": metadata if isinstance(metadata, dict) else {},
+                    "parent_config": safe_config,
+                },
+                default=str  # Handle any non-serializable values gracefully
             )
             
             await self.client.set(key, data)
