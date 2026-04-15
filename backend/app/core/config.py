@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     E2B_API_KEY: str = ""
     E2B_TIMEOUT: int = 600  # Sandbox timeout in seconds
     
+    # Self-healing / model defaults (previously hardcoded magic numbers)
+    DEFAULT_MAX_RETRIES: int = 5          # Max self-healing retry budget
+    GEMINI_TIMEOUT_SECONDS: int = 120     # Per-request timeout for Gemini API calls
+    
     @property
     def api_keys_list(self) -> List[str]:
         return [k.strip() for k in self.GEMINI_API_KEYS.split(",") if k.strip()]

@@ -6,6 +6,7 @@ import time
 from google.genai import Client as GeminiClient, errors as genai_exceptions
 from app.core.key_manager import KeyManager
 from app.core.model_response import ModelResponse
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +69,7 @@ class HybridModelClient:
                         contents=prompt,
                         **kwargs
                     ),
-                    timeout=120  # 2-minute hard timeout per request
+                    timeout=settings.GEMINI_TIMEOUT_SECONDS
                 )
                 
                 text_out = response.text
@@ -77,7 +78,7 @@ class HybridModelClient:
                 return ModelResponse(output=text_out, thought_signature=thought_sig)
 
             except asyncio.TimeoutError:
-                last_error = TimeoutError(f"Gemini API timed out after 120s (attempt {attempt + 1}/{max_retries})")
+                last_error = TimeoutError(f"Gemini API timed out after {settings.GEMINI_TIMEOUT_SECONDS}s (attempt {attempt + 1}/{max_retries})")
                 logger.warning(f"HybridModelClient: Timeout on attempt {attempt + 1}/{max_retries}")
                 # Backoff and retry
                 delay = min(base_delay * (2 ** attempt), max_delay)
@@ -166,7 +167,7 @@ class HybridModelClient:
                         contents=contents,
                         **kwargs
                     ),
-                    timeout=120
+                    timeout=settings.GEMINI_TIMEOUT_SECONDS
                 )
                 
                 return response.text

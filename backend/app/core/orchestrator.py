@@ -549,7 +549,7 @@ async def _handle_self_healing(sm, errors, current_files, iteration, visual_cont
     if state and state.strategy_engine_state:
         engine = StrategyEngine.from_dict(state.strategy_engine_state)
     else:
-        max_retries = state.max_total_retries if state else 5
+        max_retries = state.max_total_retries if state else settings.DEFAULT_MAX_RETRIES
         engine = StrategyEngine(max_total_retries=max_retries)
     
     # Check budget before proceeding
@@ -918,13 +918,13 @@ async def sentinel_node(state: AgentState):
                 fix=v.get("fix_suggestion", "")
             ))
             
-    if report["status"] == "BLOCKED":
+    report_status = report.get("status", "PASS")
+    if report_status == "BLOCKED":
         await sm.emit("agent_log", {"agent_name": "SENTINEL", "message": f"🚨 Security issues found! Code blocked."})
         # Add critical issues to state.errors for self-healing
-        if "vulnerabilities" in report:
-            for v in report["vulnerabilities"]:
-                if v.get("severity") in ["HIGH", "CRITICAL"]:
-                    state.errors.append(f"Security Critical: {v.get('description')} (Fix: {v.get('fix_suggestion')})")
+        for v in report.get("vulnerabilities", []):
+            if v.get("severity") in ["HIGH", "CRITICAL"]:
+                state.errors.append(f"Security Critical: {v.get('description')} (Fix: {v.get('fix_suggestion')})")
     else:
         await sm.emit("agent_log", {"agent_name": "SENTINEL", "message": "✅ Security scan passed"})
             
@@ -1070,9 +1070,12 @@ async def watcher_node(state: AgentState):
     try:
         report = await watcher_agent.run_and_verify_project(project_path, project_id)
         
-        if report["status"] == "FAIL":
-            await sm.emit("agent_log", {"agent_name": "WATCHER", "message": f"❌ Verification failed: {len(report['errors'])} errors found"})
-        elif report["status"] == "SKIPPED":
+        report_status = report.get("status", "UNKNOWN")
+        report_errors = report.get("errors", [])
+        
+        if report_status == "FAIL":
+            await sm.emit("agent_log", {"agent_name": "WATCHER", "message": f"❌ Verification failed: {len(report_errors)} errors found"})
+        elif report_status == "SKIPPED":
             await sm.emit("agent_log", {"agent_name": "WATCHER", "message": "⚠️ Verification skipped (Playwright missing)"})
         else:
             await sm.emit("agent_log", {"agent_name": "WATCHER", "message": "✅ Project verification complete!"})
