@@ -1,6 +1,7 @@
 "use client"
 
 import React, { useState, useEffect, useMemo } from "react"
+import type { AgentState } from "@/lib/events"
 import { AgentStage } from "@/components/war-room/AgentStage"
 import { LiveFeed } from "@/components/war-room/LiveFeed"
 import { SystemLaneWalker } from "@/components/war-room/SystemLaneWalker"
@@ -31,18 +32,22 @@ import type {
     GenerationStarted,
     FileGenerated,
     LogEntry,
-    AgentsState,
+    CheckpointSaved,
     LogLevel
 } from "@/types/socket"
+
+// Local type matching StatusPanel's expected prop type
+type AgentStatusValue = "idle" | "running" | "success" | "error"
+type AgentsRecord = Record<string, AgentStatusValue>
 
 export default function WarRoomPage() {
     // --- CORE LOGIC STATE (Untouched) ---
     const [logs, setLogs] = useState<LogEntry[]>([])
-    const [agents, setAgents] = useState<AgentsState>({
+    const [agents, setAgents] = useState<AgentsRecord>({
         ARCHITECT: "idle", VIRTUOSO: "idle", SENTINEL: "idle",
         ORACLE: "idle", WATCHER: "idle", ADVISOR: "idle",
         BROWSER_VALIDATOR: "idle"
-    } as AgentsState)
+    })
     const [prompt, setPrompt] = useState("")
     const [techStack, setTechStack] = useState("Auto-detect")
     const [isProcessing, setIsProcessing] = useState(false)
@@ -69,7 +74,7 @@ export default function WarRoomPage() {
     const [mounted, setMounted] = useState(false)
 
     // --- NEW DASHBOARD STATE ---
-    const [states, setStates] = useState<Record<string, unknown>[]>([]) // State snapshots for time travel
+    const [states, setStates] = useState<AgentState[]>([]) // State snapshots for time travel
     const [currentStateIdx, setCurrentStateIdx] = useState<number>(-1)
     const [metricsData, setMetricsData] = useState<Record<string, number>>({})
 
@@ -100,11 +105,11 @@ export default function WarRoomPage() {
     // We use useMemo to avoid rebuilding on every render
     const fileTree = React.useMemo(() => buildFileTree(fileList), [fileList])
 
-    const addLog = (agent: string, message: string, type: string) => {
+    const addLog = (agent: string, message: string, type: LogLevel) => {
         const uniqueId = `${Date.now()}-${Math.random()}`
         setLogs(prev => {
-            const newLogs = [...prev.slice(-49), { id: uniqueId, agent, message, timestamp: new Date().toLocaleTimeString(), type }]
-            return newLogs
+            const entry: LogEntry = { id: uniqueId, agent, message, timestamp: new Date(), type }
+            return [...prev.slice(-49), entry]
         })
         // Accumulate per-agent thinking history
         setAgentLogs(prev => ({
@@ -187,7 +192,7 @@ export default function WarRoomPage() {
         
         socket.on("connect", () => addLog("SYSTEM", "Connected to ACEA Core Uplink", "success"))
         socket.on("agent_log", (data: AgentLog) => addLog(data.agent_name, data.message, "info"))
-        socket.on("agent_status", (data: AgentStatusUpdate) => setAgents((prev: AgentsState) => ({ ...prev, [data.agent_name]: data.status })))
+        socket.on("agent_status", (data: AgentStatusUpdate) => setAgents((prev: AgentsRecord) => ({ ...prev, [data.agent_name]: data.status as AgentStatusValue })))
         socket.on("mission_accepted", (data: { project_id: string }) => setProjectId(data.project_id))
         socket.on("mission_complete", (data: MissionComplete) => {
             setIsProcessing(false)
@@ -206,7 +211,7 @@ export default function WarRoomPage() {
         })
 
         // NEW EVENTS
-        socket.on("state_update", (data: { state: Record<string, unknown> }) => {
+        socket.on("state_update", (data: { state: AgentState }) => {
             setStates(prev => [...prev, data.state])
             setCurrentStateIdx(prev => prev + 1)
         })
@@ -281,7 +286,7 @@ export default function WarRoomPage() {
             setBrowserTestProgress(data)
             if (data.phase === 'starting' || data.phase === 'validating') {
                 setBrowserTestRunning(true)
-                setAgents((prev: AgentsState) => ({ ...prev, BROWSER_VALIDATOR: 'working' }))
+                setAgents((prev: AgentsRecord) => ({ ...prev, BROWSER_VALIDATOR: 'working' as AgentStatusValue }))
             }
         })
 
@@ -291,7 +296,7 @@ export default function WarRoomPage() {
             setBrowserTestProgress(null)
             const status = data.overall_status || 'UNKNOWN'
             const agentStatus = (status === 'ERROR' || status === 'FAIL') ? 'error' : 'success'
-            setAgents((prev: AgentsState) => ({ ...prev, BROWSER_VALIDATOR: agentStatus }))
+            setAgents((prev: AgentsRecord) => ({ ...prev, BROWSER_VALIDATOR: agentStatus as AgentStatusValue }))
             addLog('BROWSER_TEST', `Browser test complete: ${status} (${data.total_issues || 0} issues)`, status === 'ERROR' || status === 'FAIL' ? 'error' : 'success')
         })
 
