@@ -7,6 +7,7 @@ from google.genai import Client as GeminiClient, errors as genai_exceptions
 from app.core.key_manager import KeyManager
 from app.core.model_response import ModelResponse
 from app.core.config import settings
+from app.core.cache import cache as ai_cache
 
 logger = logging.getLogger(__name__)
 
@@ -59,13 +60,24 @@ class HybridModelClient:
                 response_mime_type="application/json"
             ))
 
+        # --- Cache check: skip API call entirely on hit ---
+        model_name = 'gemini-2.5-flash'
+        if settings.ENABLE_CACHE:
+            try:
+                cached = await ai_cache.get(prompt, model_name, json_mode=json_mode)
+                if cached:
+                    logger.info("HybridModelClient: Cache HIT — skipping API call")
+                    return ModelResponse(output=cached, thought_signature="")
+            except Exception:
+                pass  # Cache failure never blocks generation
+
         last_error = None
         for attempt in range(max_retries):
             client = self.key_manager.get_client()
             try:
                 response = await asyncio.wait_for(
                     client.aio.models.generate_content(
-                        model='gemini-2.5-flash',
+                        model=model_name,
                         contents=prompt,
                         **kwargs
                     ),
@@ -74,6 +86,14 @@ class HybridModelClient:
                 
                 text_out = response.text
                 thought_sig = getattr(response, 'thought_signature', "")
+                
+                # --- Cache store: save successful response ---
+                if settings.ENABLE_CACHE and text_out:
+                    try:
+                        ttl = settings.CACHE_TTL_HOURS * 3600
+                        await ai_cache.set(prompt, model_name, text_out, ttl=ttl, json_mode=json_mode)
+                    except Exception:
+                        pass  # Cache failure never blocks response
                 
                 return ModelResponse(output=text_out, thought_signature=thought_sig)
 
