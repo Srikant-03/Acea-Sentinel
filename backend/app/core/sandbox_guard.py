@@ -32,8 +32,13 @@ class SandboxGuard:
     """
     
     # Allowed command prefixes (binary names)
+    # NOTE: Package managers (npm, pip, yarn, etc.) are intentionally allowed
+    # to make outbound HTTP requests to their registries. This is required for
+    # the tool's core function (installing project dependencies). Direct network
+    # tools (curl, wget, ssh) remain blocked. Custom registry URLs are blocked
+    # by the network_indicators check below.
     ALLOWED_COMMANDS: Set[str] = {
-        # Package managers
+        # Package managers (intentionally network-capable — see note above)
         "npm", "npx", "yarn", "pnpm", "pip", "pip3", "poetry",
         # Build tools
         "node", "python", "python3", "tsc", "vite", "webpack", "esbuild",
@@ -166,8 +171,15 @@ class SandboxGuard:
         
         # Network check: block commands that imply network access
         if not self.allow_network:
-            network_indicators = ["--registry", "https://", "http://", "@latest"]
-            # npm install is allowed (local packages), but explicit registry URLs are blocked
+            # Block explicit registry/URL overrides even for package managers
+            # (prevents redirecting installs to malicious registries)
+            dangerous_network_patterns = ["--registry", "://registry.", "--index-url"]
+            if any(p in command for p in dangerous_network_patterns):
+                reason = f"Custom registry/URL specification not allowed in sandbox"
+                self._audit("DENIED_NETWORK", command, reason)
+                return (False, reason)
+            
+            # Block explicit URLs for non-package-manager commands
             if any(indicator in command for indicator in ["https://", "http://"]):
                 if base_cmd not in ("npm", "npx", "yarn", "pip", "pip3"):
                     reason = "Network access not allowed in sandbox"

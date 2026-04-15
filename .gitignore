@@ -50,3 +50,10 @@ htmlcov/
 
 # Screenshots
 screenshots/
+
+# Debug utilities (one-off scripts, not part of the project)
+debug_*.py
+find_*.py
+verify_*.py
+test_*.py
+!backend/tests/test_*.py

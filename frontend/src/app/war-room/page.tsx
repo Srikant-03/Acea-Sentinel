@@ -37,12 +37,12 @@ import type {
 
 export default function WarRoomPage() {
     // --- CORE LOGIC STATE (Untouched) ---
-    const [logs, setLogs] = useState<any[]>([])
-    const [agents, setAgents] = useState<any>({
+    const [logs, setLogs] = useState<LogEntry[]>([])
+    const [agents, setAgents] = useState<AgentsState>({
         ARCHITECT: "idle", VIRTUOSO: "idle", SENTINEL: "idle",
         ORACLE: "idle", WATCHER: "idle", ADVISOR: "idle",
         BROWSER_VALIDATOR: "idle"
-    })
+    } as AgentsState)
     const [prompt, setPrompt] = useState("")
     const [techStack, setTechStack] = useState("Auto-detect")
     const [isProcessing, setIsProcessing] = useState(false)
@@ -69,9 +69,9 @@ export default function WarRoomPage() {
     const [mounted, setMounted] = useState(false)
 
     // --- NEW DASHBOARD STATE ---
-    const [states, setStates] = useState<any[]>([]) // Should be AgentState[]
+    const [states, setStates] = useState<Record<string, unknown>[]>([]) // State snapshots for time travel
     const [currentStateIdx, setCurrentStateIdx] = useState<number>(-1)
-    const [metricsData, setMetricsData] = useState<any>({})
+    const [metricsData, setMetricsData] = useState<Record<string, number>>({})
 
     // VS Code Full-Screen State
     const [showFullScreenVSCode, setShowFullScreenVSCode] = useState(false)
@@ -182,11 +182,14 @@ export default function WarRoomPage() {
     // ... (socket UseEffect logic remains same)
 
     useEffect(() => {
+        // Connect only when the war room mounts
+        socket.connect()
+        
         socket.on("connect", () => addLog("SYSTEM", "Connected to ACEA Core Uplink", "success"))
-        socket.on("agent_log", (data: any) => addLog(data.agent_name, data.message, "info"))
-        socket.on("agent_status", (data: any) => setAgents((prev: any) => ({ ...prev, [data.agent_name]: data.status })))
+        socket.on("agent_log", (data: AgentLog) => addLog(data.agent_name, data.message, "info"))
+        socket.on("agent_status", (data: AgentStatusUpdate) => setAgents((prev: AgentsState) => ({ ...prev, [data.agent_name]: data.status })))
         socket.on("mission_accepted", (data: { project_id: string }) => setProjectId(data.project_id))
-        socket.on("mission_complete", (data: any) => {
+        socket.on("mission_complete", (data: MissionComplete) => {
             setIsProcessing(false)
             if (data.project_id) {
                 setProjectId(data.project_id)
@@ -203,38 +206,38 @@ export default function WarRoomPage() {
         })
 
         // NEW EVENTS
-        socket.on("state_update", (data: { state: any }) => {
+        socket.on("state_update", (data: { state: Record<string, unknown> }) => {
             setStates(prev => [...prev, data.state])
             setCurrentStateIdx(prev => prev + 1)
         })
-        socket.on("metrics", (data: { data: any }) => {
+        socket.on("metrics", (data: { data: Record<string, number> }) => {
             setMetricsData(data.data)
         })
 
         // NEW: Full Event Synchronization
-        socket.on("artifact_report", (data: any) => {
+        socket.on("artifact_report", (data: { name: string }) => {
             addLog("SYSTEM", `New Artifact: ${data.name}`, "success")
         })
 
-        socket.on("checkpoint_saved", (data: any) => {
+        socket.on("checkpoint_saved", (_data: CheckpointSaved) => {
             // Optional: visual indicator of auto-save
         })
 
-        socket.on("execution_log", (data: any) => {
+        socket.on("execution_log", (data: { log?: string }) => {
             // Real-time execution logs from backend runners
             if (data.log) {
                 setExecutionLogs(prev => prev + data.log + "\n")
             }
         })
 
-        socket.on("thought_signature", (data: any) => {
+        socket.on("thought_signature", (data: { agent?: string; thought?: string }) => {
             // Could update a specialized agent thought panel
             if (data.agent && data.thought) {
                 addLog(data.agent, `💭 ${data.thought}`, "info")
             }
         })
 
-        socket.on("vscode_ready", (data: any) => {
+        socket.on("vscode_ready", (data: { vscode_url: string; preview_url: string; sandbox_id: string; project_type?: string; port?: number; timeout?: number }) => {
             setVscodeUrl(data.vscode_url)
             setPreviewUrl(data.preview_url)
             setSandboxId(data.sandbox_id)
@@ -257,13 +260,13 @@ export default function WarRoomPage() {
             addLog('SYSTEM', `✅ Studio Ready! Preview: ${data.preview_url}`, 'success')
         })
 
-        socket.on("vscode_error", (data: any) => {
+        socket.on("vscode_error", (data: { error: string }) => {
             addLog('SYSTEM', `⚠️ VS Code setup failed: ${data.error}`, 'error')
             setIsLoadingPreview(false)
         })
 
         // Auto-preview: When the local dev server starts, show it in the preview panel
-        socket.on("preview_ready", (data: any) => {
+        socket.on("preview_ready", (data: { url?: string }) => {
             if (data.url) {
                 setPreviewUrl(data.url)
                 setShowPreview(true)
@@ -274,21 +277,21 @@ export default function WarRoomPage() {
         })
 
         // Browser Test events
-        socket.on("preview_test_progress", (data: any) => {
+        socket.on("preview_test_progress", (data: TestProgress) => {
             setBrowserTestProgress(data)
             if (data.phase === 'starting' || data.phase === 'validating') {
                 setBrowserTestRunning(true)
-                setAgents((prev: any) => ({ ...prev, BROWSER_VALIDATOR: 'working' }))
+                setAgents((prev: AgentsState) => ({ ...prev, BROWSER_VALIDATOR: 'working' }))
             }
         })
 
-        socket.on("preview_test_complete", (data: any) => {
+        socket.on("preview_test_complete", (data: BrowserTestReport) => {
             setBrowserTestResults(data)
             setBrowserTestRunning(false)
             setBrowserTestProgress(null)
             const status = data.overall_status || 'UNKNOWN'
             const agentStatus = (status === 'ERROR' || status === 'FAIL') ? 'error' : 'success'
-            setAgents((prev: any) => ({ ...prev, BROWSER_VALIDATOR: agentStatus }))
+            setAgents((prev: AgentsState) => ({ ...prev, BROWSER_VALIDATOR: agentStatus }))
             addLog('BROWSER_TEST', `Browser test complete: ${status} (${data.total_issues || 0} issues)`, status === 'ERROR' || status === 'FAIL' ? 'error' : 'success')
         })
 
@@ -317,6 +320,8 @@ export default function WarRoomPage() {
             socket.off("thought_signature")
             socket.off("preview_test_progress")
             socket.off("preview_test_complete")
+            // Disconnect when leaving the war room
+            socket.disconnect()
         }
     }, [])
 
