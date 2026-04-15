@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field, validator
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional
 from datetime import datetime
 import os
@@ -55,8 +55,9 @@ class GenerateRequest(BaseModel):
     prompt: str = Field(..., min_length=10, max_length=5000)
     tech_stack: str = Field(default="Auto-detect")
 
-    @validator("prompt")
-    def validate_prompt(cls, v):
+    @field_validator("prompt")
+    @classmethod
+    def validate_prompt(cls, v: str) -> str:
         return v.strip()
 
 class TestGenerationRequest(BaseModel):
@@ -160,8 +161,9 @@ class AutonomousRequest(BaseModel):
     tech_stack: str = Field(default="Auto-detect", description="Tech stack preference")
     max_iterations: int = Field(default=3, ge=1, le=10, description="Max self-healing iterations")
 
-    @validator('repo_url')
-    def validate_repo_url(cls, v):
+    @field_validator('repo_url')
+    @classmethod
+    def validate_repo_url(cls, v: str) -> str:
         v = v.strip()
         # Block file:// protocol
         if v.lower().startswith('file://'):

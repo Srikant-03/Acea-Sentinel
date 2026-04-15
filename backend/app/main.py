@@ -66,6 +66,34 @@ fastapi_app.add_middleware(
     allow_headers=["*"],
 )
 
+# HTTPS enforcement in production
+if environment == "production":
+    from starlette.middleware.httpsredirect import HTTPSRedirectMiddleware
+    from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+    # Force HTTP → HTTPS redirect
+    fastapi_app.add_middleware(HTTPSRedirectMiddleware)
+
+    # Restrict to trusted hosts (prevents host header attacks)
+    allowed_hosts = [h.replace("https://", "").replace("http://", "").rstrip("/") for h in origins if h]
+    if allowed_hosts:
+        fastapi_app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
+
+    # HSTS header via custom middleware
+    from starlette.middleware.base import BaseHTTPMiddleware
+    from starlette.requests import Request as StarletteRequest
+
+    class HSTSMiddleware(BaseHTTPMiddleware):
+        async def dispatch(self, request: StarletteRequest, call_next):
+            response = await call_next(request)
+            # max-age=31536000 (1 year), includeSubDomains
+            response.headers["Strict-Transport-Security"] = (
+                "max-age=31536000; includeSubDomains; preload"
+            )
+            return response
+
+    fastapi_app.add_middleware(HSTSMiddleware)
+
 # Import sio from socket_manager (no circular import)
 from app.core.socket_manager import sio
 

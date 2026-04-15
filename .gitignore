@@ -13,6 +13,8 @@ venv/
 ENV/
 env/
 *.db
+*.rdb
+*.sqlite3
 .env
 artifacts/
 
