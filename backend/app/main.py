@@ -39,7 +39,8 @@ origins = [
     "http://127.0.0.1:3000",
 ]
 
-# Add production frontend URL if set (e.g. https://your-app.vercel.app)
+# Add production frontend URL if set (e.g. https://your-exact-app.vercel.app)
+# IMPORTANT: Only the exact FRONTEND_URL is allowed — no wildcard subdomains.
 frontend_url = os.getenv("FRONTEND_URL", "")
 if frontend_url:
     origins.append(frontend_url)
@@ -47,11 +48,7 @@ if frontend_url:
     if frontend_url.endswith("/"):
         origins.append(frontend_url.rstrip("/"))
 
-# On Railway / production, also allow all Vercel preview URLs
 environment = os.getenv("ENVIRONMENT", "development")
-if environment == "production":
-    # Vercel preview deployments use random subdomains
-    origins.append("https://*.vercel.app")
 
 fastapi_app.add_middleware(
     CORSMiddleware,
@@ -59,8 +56,6 @@ fastapi_app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    # Allow regex pattern for Vercel preview deployments in production
-    allow_origin_regex=r"https://.*\.vercel\.app" if environment == "production" else None,
 )
 
 # Import sio from socket_manager (no circular import)
