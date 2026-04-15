@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, validator
 from typing import Optional
@@ -10,6 +10,7 @@ import logging
 import re
 
 from app.core.sandbox_guard import check_command_allowed
+from app.core.rate_limiter import limiter
 import uuid
 
 from app.agents.architect import ArchitectAgent
@@ -128,23 +129,26 @@ def check_command(cmd: str) -> bool:
 # ========================= CORE AGENTS =========================
 
 @router.post("/architect/design", dependencies=[Depends(require_auth)])
-async def run_architect(request: PromptRequest):
+@limiter.limit("10/hour")
+async def run_architect(request: Request, body: PromptRequest):
     agent = ArchitectAgent()
-    result = await agent.design_system(request.prompt)
+    result = await agent.design_system(body.prompt)
     return result
 
 
 @router.post("/virtuoso/generate", dependencies=[Depends(require_auth)])
-async def run_virtuoso(request: CodeGenRequest):
+@limiter.limit("10/hour")
+async def run_virtuoso(request: Request, body: CodeGenRequest):
     agent = VirtuosoAgent()
-    code = await agent.generate_code(request.file_path, request.description)
+    code = await agent.generate_code(body.file_path, body.description)
     return {"code": code}
 
 
 @router.post("/sentinel/audit", dependencies=[Depends(require_auth)])
-async def run_sentinel(request: AuditRequest):
+@limiter.limit("20/hour")
+async def run_sentinel(request: Request, body: AuditRequest):
     agent = SentinelAgent()
-    return await agent.audit_code(request.file_path, request.code)
+    return await agent.audit_code(body.file_path, body.code)
 
 
 # ========================= AUTONOMOUS EXECUTION =========================
@@ -174,7 +178,8 @@ class AutonomousRequest(BaseModel):
 
 
 @router.post("/autonomous/execute", dependencies=[Depends(require_auth)])
-async def autonomous_execute(request: AutonomousRequest):
+@limiter.limit("5/hour")
+async def autonomous_execute(request: Request, body: AutonomousRequest):
     """
     Main entry point for autonomous execution on existing repositories.
     
@@ -201,8 +206,8 @@ async def autonomous_execute(request: AutonomousRequest):
         git_adapter = get_git_adapter()
         success, message, repo_path = git_adapter.clone_repository(
             project_id=job_id,
-            repo_url=request.repo_url,
-            branch=request.branch
+            repo_url=body.repo_url,
+            branch=body.branch
         )
         
         if not success:
@@ -215,7 +220,7 @@ async def autonomous_execute(request: AutonomousRequest):
         
         # 3. Analyze repository
         analyzer = get_analyzer_agent()
-        analysis = await analyzer.analyze_codebase(repo_path, request.objective)
+        analysis = await analyzer.analyze_codebase(repo_path, body.objective)
         
         # 4-7. Launch the full LangGraph pipeline asynchronously
         # The graph will handle: plan → execute → test → fix → report
@@ -287,18 +292,18 @@ async def autonomous_execute(request: AutonomousRequest):
         asyncio.create_task(_run_autonomous_pipeline(
             job_id, repo_path, analysis,
             {
-                "repo_url": request.repo_url,
-                "objective": request.objective,
-                "tech_stack": request.tech_stack,
-                "max_iterations": request.max_iterations,
+                "repo_url": body.repo_url,
+                "objective": body.objective,
+                "tech_stack": body.tech_stack,
+                "max_iterations": body.max_iterations,
             }
         ))
         
         return {
             "job_id": job_id,
             "status": "executing",
-            "repository": request.repo_url,
-            "objective": request.objective,
+            "repository": body.repo_url,
+            "objective": body.objective,
             "analysis": analysis,
             "message": "Autonomous pipeline launched. Track progress via Socket.IO events."
         }
@@ -615,7 +620,8 @@ async def get_strategy_history(job_id: str):
 # ========================= DEBUG & DOCUMENTATION =========================
 
 @router.post("/debug/{project_id}", dependencies=[Depends(require_auth)])
-async def debug_project(project_id: str):
+@limiter.limit("10/hour")
+async def debug_project(request: Request, project_id: str):
     """
     AI-powered debug analysis for a project.
     
@@ -683,7 +689,8 @@ async def debug_project(project_id: str):
 
 
 @router.post("/generate-docs/{project_id}", dependencies=[Depends(require_auth)])
-async def generate_docs(project_id: str):
+@limiter.limit("10/hour")
+async def generate_docs(request: Request, project_id: str):
     """
     Generate README.md documentation for a project.
     
@@ -784,26 +791,28 @@ async def download_project(project_id: str):
 # ========================= AI FILE EDIT =========================
 
 @router.post("/update-file-ai/{project_id}", dependencies=[Depends(require_auth)])
-async def ai_update_file(project_id: str, request: AIUpdateRequest):
+@limiter.limit("10/hour")
+async def ai_update_file(request: Request, project_id: str, body: AIUpdateRequest):
     from app.services.smart_orchestrator import get_smart_orchestrator
 
-    content = read_file(project_id, request.file_path)
+    content = read_file(project_id, body.file_path)
     if content is None:
         raise HTTPException(404, "File not found")
 
     orchestrator = get_smart_orchestrator()
     updated = await orchestrator.update_single_file(
-        project_id, request.file_path, content, request.instruction
+        project_id, body.file_path, content, body.instruction
     )
 
-    update_file_content(project_id, request.file_path, updated)
+    update_file_content(project_id, body.file_path, updated)
     return {"status": "success"}
 
 
 # ========================= EXECUTION (E2B) =========================
 
 @router.post("/execute/{project_id}", dependencies=[Depends(require_auth)])
-async def execute_project(project_id: str):
+@limiter.limit("10/hour")
+async def execute_project(request: Request, project_id: str):
     from app.services.e2b_vscode_service import get_e2b_vscode_service
     blueprint = _load_blueprint(project_id)
     e2b = get_e2b_vscode_service()

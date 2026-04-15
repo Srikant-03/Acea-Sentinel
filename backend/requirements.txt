@@ -16,6 +16,7 @@ python-dotenv
 python-multipart
 python-socketio
 redis
+slowapi>=0.1.9
 sqlalchemy
 sqlmodel>=0.0.16
 uvicorn

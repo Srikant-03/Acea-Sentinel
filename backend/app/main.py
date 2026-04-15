@@ -10,10 +10,14 @@ if sys.platform == "win32":
 from dotenv import load_dotenv
 load_dotenv()
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 import socketio
 from contextlib import asynccontextmanager
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from app.core.rate_limiter import limiter
 from app.core.database import create_db_and_tables
 
 @asynccontextmanager
@@ -30,6 +34,10 @@ fastapi_app = FastAPI(
     version="1.0.0",
     lifespan=lifespan
 )
+
+# Register rate limiter
+fastapi_app.state.limiter = limiter
+fastapi_app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 # Configure CORS — works for both local dev and production
 import os
