@@ -276,14 +276,46 @@ class SandboxGuard:
         }
 
 
-# Singleton
-_guard = None
+def create_sandbox_guard(project_root: str) -> SandboxGuard:
+    """
+    Create a SandboxGuard scoped to a specific project directory.
+    
+    Always creates a fresh instance — no singleton caching.
+    The path jail is only meaningful when project_root is the
+    actual project directory, not an arbitrary fallback like '.'.
+    
+    Args:
+        project_root: Absolute path to the project directory.
+    """
+    return SandboxGuard(project_root)
 
+
+def check_command_allowed(command: str) -> Tuple[bool, str]:
+    """
+    Lightweight command-only policy check (no path jail needed).
+    
+    Use this when you only need to validate whether a command
+    is on the allowlist (e.g., checking if 'pytest' is installed).
+    Creates an ephemeral guard with a dummy root.
+    """
+    import tempfile
+    guard = SandboxGuard(project_root=tempfile.gettempdir())
+    return guard.check_command(command)
+
+
+# ── DEPRECATED ──────────────────────────────────────────────
+# Kept temporarily for backward compatibility during migration.
+# Will be removed in the next release.
 def get_sandbox_guard(project_root: str = None) -> SandboxGuard:
-    """Get or create SandboxGuard."""
-    global _guard
-    if _guard is None:
-        if project_root is None:
-            project_root = "."
-        _guard = SandboxGuard(project_root)
-    return _guard
+    """DEPRECATED: Use create_sandbox_guard(project_root) instead."""
+    import warnings
+    warnings.warn(
+        "get_sandbox_guard() is deprecated. "
+        "Use create_sandbox_guard(project_root) or check_command_allowed(cmd) instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    if project_root is None:
+        import tempfile
+        project_root = tempfile.gettempdir()
+    return SandboxGuard(project_root)

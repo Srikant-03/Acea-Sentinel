@@ -9,7 +9,7 @@ import subprocess
 import logging
 import re
 
-from app.core.sandbox_guard import get_sandbox_guard
+from app.core.sandbox_guard import check_command_allowed
 import uuid
 
 from app.agents.architect import ArchitectAgent
@@ -115,8 +115,7 @@ def _load_blueprint(project_id: str) -> dict:
 def check_command(cmd: str) -> bool:
     """Check if a command exists, validated through SandboxGuard."""
     try:
-        guard = get_sandbox_guard()
-        allowed, reason = guard.check_command(cmd)
+        allowed, reason = check_command_allowed(cmd)
         if not allowed:
             logging.getLogger(__name__).warning(f"check_command blocked: {cmd} — {reason}")
             return False
