@@ -381,6 +381,125 @@ async def virtuoso_node(state: AgentState):
 
     return {"file_system": new_files, "current_status": "code_generated", "errors": [], "changed_files": changed_file_list}
 
+def _enrich_errors_with_visual_context(errors: list, visual_context: dict) -> tuple:
+    """
+    Enrich error list with visual artifacts (screenshots, DOM, console errors).
+    Returns (enriched_errors, visual_summary_lines).
+    """
+    enriched = errors.copy()
+    summary = []
+
+    if visual_context.get("screenshot"):
+        summary.append(f"Screenshot: {visual_context['screenshot']}")
+
+    dom = visual_context.get("dom_summary") or {}
+    if dom.get("title"):
+        summary.append(f"Page title: {dom['title']}")
+    if dom.get("headings"):
+        h1s = [h["text"] for h in dom["headings"] if h.get("level") == "h1"][:2]
+        summary.append(f"Main headings: {', '.join(h1s)}")
+    if dom.get("interactive_elements"):
+        summary.append(f"Interactive elements: {dom['interactive_elements']}")
+
+    analysis = visual_context.get("gemini_analysis") or {}
+    if analysis.get("overall_quality"):
+        summary.append(f"Visual QA: {analysis['overall_quality']}")
+    if analysis.get("issues"):
+        for i in analysis["issues"][:3]:
+            enriched.append(f"Visual: [{i.get('category', 'UI')}] {i.get('description', '')}")
+
+    for ce in visual_context.get("console_errors", [])[:3]:
+        enriched.append(f"Console: {ce.get('text', str(ce))[:100]}")
+
+    for n in visual_context.get("network_failures", [])[:2]:
+        enriched.append(f"Network: {n.get('url', 'unknown')} - {n.get('failure', 'failed')}")
+
+    return enriched, summary
+
+
+async def _execute_rollback(sm, state):
+    """
+    Attempt git rollback (with optional safe_rollback regression detection).
+    Isolated from _handle_self_healing to keep nesting flat.
+    """
+    from pathlib import Path
+
+    try:
+        from app.core.git_adapter import get_git_adapter
+        git = get_git_adapter()
+    except Exception as e:
+        await sm.emit("agent_log", {"agent_name": "SYSTEM", "message": f"Rollback unavailable: {str(e)[:80]}"})
+        return
+
+    if not (state and state.project_id):
+        return
+
+    initial = getattr(state, 'initial_commit', None)
+    if not initial:
+        return
+
+    if hasattr(git, 'safe_rollback'):
+        async def _test_runner():
+            try:
+                from app.agents.testing_agent import TestingAgent
+                tester = TestingAgent()
+                project_path = str(Path(state.repo_path or '').resolve()) if state.repo_path else None
+                if project_path:
+                    result = await tester.quick_validate(project_path)
+                    passed = result.get('passed', 0) if isinstance(result, dict) else 0
+                    total = result.get('total', 1) if isinstance(result, dict) else 1
+                    return {'passed': passed, 'total': total}
+            except Exception:
+                pass
+            return {'passed': 0, 'total': 0}
+
+        success, msg = await git.safe_rollback(state.project_id, initial, test_runner=_test_runner)
+    else:
+        success, msg = git.rollback_to_commit(state.project_id, initial)
+
+    await sm.emit("agent_log", {
+        "agent_name": "GIT",
+        "message": f"{'✅' if success else '⚠️'} Rollback: {msg}"
+    })
+
+
+async def _dispatch_repair_strategy(sm, strategy, repair_context_files, diagnosis, enriched_errors, state):
+    """
+    Execute the selected repair strategy via Virtuoso.
+    Returns (repaired_files, is_rollback).
+    Raises on repair failure (caller handles).
+    """
+    from app.agents.diagnostician import RepairStrategy as DiagRepairStrategy
+
+    if strategy == DiagRepairStrategy.TARGETED_FIX:
+        await sm.emit("agent_log", {"agent_name": "VIRTUOSO", "message": "Strategy: Targeted fix (patching specific issues)"})
+        return await virtuoso_agent.repair_files_targeted(
+            repair_context_files, diagnosis.affected_files, diagnosis.fix_suggestions
+        ), False
+
+    if strategy == DiagRepairStrategy.FULL_REWRITE:
+        await sm.emit("agent_log", {"agent_name": "VIRTUOSO", "message": "Strategy: Full rewrite (regenerating affected files)"})
+        return await virtuoso_agent.rewrite_files(
+            repair_context_files, diagnosis.affected_files, diagnosis.root_cause
+        ), False
+
+    if strategy == DiagRepairStrategy.ADD_MISSING:
+        await sm.emit("agent_log", {"agent_name": "VIRTUOSO", "message": "Strategy: Add missing (imports/dependencies)"})
+        return await virtuoso_agent.add_missing_dependencies(repair_context_files, enriched_errors), False
+
+    if strategy == DiagRepairStrategy.CONFIGURATION:
+        await sm.emit("agent_log", {"agent_name": "VIRTUOSO", "message": "Strategy: Fix configuration"})
+        return await virtuoso_agent.fix_configuration(repair_context_files, diagnosis.root_cause), False
+
+    if strategy == DiagRepairStrategy.ROLLBACK:
+        await sm.emit("agent_log", {"agent_name": "SYSTEM", "message": "Strategy: Rollback (errors too severe)"})
+        await _execute_rollback(sm, state)
+        return None, True  # Signal early return with unchanged files
+
+    # Fallback: generic repair
+    return await virtuoso_agent.repair_files(repair_context_files, enriched_errors), False
+
+
 async def _handle_self_healing(sm, errors, current_files, iteration, visual_context=None, state=None):
     """
     Enhanced self-healing with root-cause analysis and StrategyEngine governance.
@@ -401,6 +520,7 @@ async def _handle_self_healing(sm, errors, current_files, iteration, visual_cont
         state: Optional AgentState for test_results and thought_signatures
     """
     from app.agents.diagnostician import get_diagnostician
+    from app.agents.diagnostician import RepairStrategy as DiagRepairStrategy
     from app.core.strategy_engine import StrategyEngine, RepairStrategy
     import time
     
@@ -425,7 +545,7 @@ async def _handle_self_healing(sm, errors, current_files, iteration, visual_cont
         "message": f"🔍 Diagnosing {len(errors)} errors (Iteration {iteration})..."
     })
     
-    # Restore or create StrategyEngine
+    # --- Restore or create StrategyEngine ---
     if state and state.strategy_engine_state:
         engine = StrategyEngine.from_dict(state.strategy_engine_state)
     else:
@@ -448,41 +568,7 @@ async def _handle_self_healing(sm, errors, current_files, iteration, visual_cont
     # Step 1: Enrich errors with visual context
     enriched_errors = errors.copy()
     if visual_context:
-        visual_summary = []
-        
-        if visual_context.get("screenshot"):
-            visual_summary.append(f"Screenshot: {visual_context['screenshot']}")
-        
-        if visual_context.get("dom_summary"):
-            dom = visual_context["dom_summary"]
-            if dom.get("title"):
-                visual_summary.append(f"Page title: {dom['title']}")
-            if dom.get("headings"):
-                h1s = [h["text"] for h in dom["headings"] if h.get("level") == "h1"][:2]
-                visual_summary.append(f"Main headings: {', '.join(h1s)}")
-            if dom.get("interactive_elements"):
-                visual_summary.append(f"Interactive elements: {dom['interactive_elements']}")
-        
-        if visual_context.get("gemini_analysis"):
-            analysis = visual_context["gemini_analysis"]
-            if analysis.get("overall_quality"):
-                visual_summary.append(f"Visual QA: {analysis['overall_quality']}")
-            if analysis.get("issues"):
-                vision_issues = [
-                    f"[{i.get('category', 'UI')}] {i.get('description', '')}"
-                    for i in analysis["issues"][:3]
-                ]
-                enriched_errors.extend([f"Visual: {vi}" for vi in vision_issues])
-        
-        if visual_context.get("console_errors"):
-            console_errs = [e.get("text", str(e)) for e in visual_context["console_errors"][:3]]
-            enriched_errors.extend([f"Console: {ce[:100]}" for ce in console_errs])
-        
-        if visual_context.get("network_failures"):
-            net_fails = [f"Network: {n.get('url', 'unknown')} - {n.get('failure', 'failed')}" 
-                        for n in visual_context["network_failures"][:2]]
-            enriched_errors.extend(net_fails)
-        
+        enriched_errors, visual_summary = _enrich_errors_with_visual_context(errors, visual_context)
         if visual_summary:
             await sm.emit("agent_log", {
                 "agent_name": "VIRTUOSO",
@@ -499,7 +585,6 @@ async def _handle_self_healing(sm, errors, current_files, iteration, visual_cont
     )
     
     await sm.emit("diagnostic_report", diagnosis.to_dict())
-    
     await sm.emit("agent_log", {
         "agent_name": "DIAGNOSTICIAN",
         "message": f"Root cause: {diagnosis.root_cause[:100]} | Recommended: {diagnosis.recommended_strategy.value} (Confidence: {diagnosis.confidence:.0%})"
@@ -509,8 +594,6 @@ async def _handle_self_healing(sm, errors, current_files, iteration, visual_cont
     strategy_enum = engine.select_strategy(
         diagnosis_recommendation=diagnosis.recommended_strategy.value
     )
-    # Map back to diagnostician's RepairStrategy enum for execution
-    from app.agents.diagnostician import RepairStrategy as DiagRepairStrategy
     strategy = DiagRepairStrategy(strategy_enum.value)
     
     await sm.emit("agent_log", {
@@ -526,99 +609,13 @@ async def _handle_self_healing(sm, errors, current_files, iteration, visual_cont
     repair_success = False
     
     try:
-        if strategy == DiagRepairStrategy.TARGETED_FIX:
-            await sm.emit("agent_log", {
-                "agent_name": "VIRTUOSO",
-                "message": "Strategy: Targeted fix (patching specific issues)"
-            })
-            repaired_files = await virtuoso_agent.repair_files_targeted(
-                repair_context_files,
-                diagnosis.affected_files,
-                diagnosis.fix_suggestions
-            )
-        
-        elif strategy == DiagRepairStrategy.FULL_REWRITE:
-            await sm.emit("agent_log", {
-                "agent_name": "VIRTUOSO",
-                "message": "Strategy: Full rewrite (regenerating affected files)"
-            })
-            repaired_files = await virtuoso_agent.rewrite_files(
-                repair_context_files,
-                diagnosis.affected_files,
-                diagnosis.root_cause
-            )
-        
-        elif strategy == DiagRepairStrategy.ADD_MISSING:
-            await sm.emit("agent_log", {
-                "agent_name": "VIRTUOSO",
-                "message": "Strategy: Add missing (imports/dependencies)"
-            })
-            repaired_files = await virtuoso_agent.add_missing_dependencies(
-                repair_context_files,
-                enriched_errors
-            )
-        
-        elif strategy == DiagRepairStrategy.CONFIGURATION:
-            await sm.emit("agent_log", {
-                "agent_name": "VIRTUOSO",
-                "message": "Strategy: Fix configuration"
-            })
-            repaired_files = await virtuoso_agent.fix_configuration(
-                repair_context_files,
-                diagnosis.root_cause
-            )
-        
-        elif strategy == DiagRepairStrategy.ROLLBACK:
-            await sm.emit("agent_log", {
-                "agent_name": "SYSTEM",
-                "message": "Strategy: Rollback (errors too severe)"
-            })
-            try:
-                from app.core.git_adapter import get_git_adapter
-                git = get_git_adapter()
-                if state and state.project_id:
-                    initial = getattr(state, 'initial_commit', None)
-                    if initial:
-                        # G6: Use safe_rollback with regression detection
-                        if hasattr(git, 'safe_rollback'):
-                            # Build a simple test runner function for regression detection
-                            async def _test_runner():
-                                try:
-                                    from app.agents.testing_agent import TestingAgent
-                                    tester = TestingAgent()
-                                    project_path = str(Path(state.repo_path or '').resolve()) if state.repo_path else None
-                                    if project_path:
-                                        result = await tester.quick_validate(project_path)
-                                        passed = result.get('passed', 0) if isinstance(result, dict) else 0
-                                        total = result.get('total', 1) if isinstance(result, dict) else 1
-                                        return {'passed': passed, 'total': total}
-                                except Exception:
-                                    pass
-                                return {'passed': 0, 'total': 0}
-                            
-                            success, msg = await git.safe_rollback(
-                                state.project_id, initial, test_runner=_test_runner
-                            )
-                        else:
-                            success, msg = git.rollback_to_commit(state.project_id, initial)
-                        
-                        await sm.emit("agent_log", {
-                            "agent_name": "GIT",
-                            "message": f"{'✅' if success else '⚠️'} Rollback: {msg}"
-                        })
-            except Exception as rollback_err:
-                await sm.emit("agent_log", {
-                    "agent_name": "SYSTEM",
-                    "message": f"Rollback unavailable: {str(rollback_err)[:80]}"
-                })
-            return current_files  # Return unchanged files
-        
-        else:
-            repaired_files = await virtuoso_agent.repair_files(repair_context_files, enriched_errors)
-        
-        # If we got different files back, consider it a partial success
+        result, is_rollback = await _dispatch_repair_strategy(
+            sm, strategy, repair_context_files, diagnosis, enriched_errors, state
+        )
+        if is_rollback:
+            return current_files  # Rollback returns unchanged files
+        repaired_files = result
         repair_success = repaired_files != current_files
-        
     except Exception as repair_err:
         await sm.emit("agent_log", {
             "agent_name": "SYSTEM",
@@ -632,7 +629,7 @@ async def _handle_self_healing(sm, errors, current_files, iteration, visual_cont
         strategy=strategy_enum,
         success=repair_success,
         errors_before=errors[:10],
-        errors_after=errors[:10] if not repair_success else [],  # Assume errors persist unless repair changed files
+        errors_after=errors[:10] if not repair_success else [],
         duration_ms=duration_ms,
         diagnosis_summary=diagnosis.root_cause[:200]
     )
