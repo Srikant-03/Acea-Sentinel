@@ -59,3 +59,24 @@ class KeyManager:
     def mark_exhausted(self, key: str) -> None:
         """Mark a key as exhausted (e.g. after a quota error)."""
         self.exhausted.add(key)
+
+
+# ── Singleton shared KeyManager ──────────────────────────────────
+# All agents should use this so exhausted-key tracking is coordinated.
+# When one agent exhausts a key, every other agent sees it immediately.
+_shared_key_manager: Optional[KeyManager] = None
+
+
+def get_shared_key_manager() -> KeyManager:
+    """
+    Return the process-wide shared KeyManager singleton.
+    
+    Creates it on first call using settings.api_keys_list.
+    All agents share the same instance so that exhausted keys
+    are tracked globally — no wasted retry cycles.
+    """
+    global _shared_key_manager
+    if _shared_key_manager is None:
+        from app.core.config import settings
+        _shared_key_manager = KeyManager(settings.api_keys_list)
+    return _shared_key_manager

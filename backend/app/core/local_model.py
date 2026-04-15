@@ -159,10 +159,9 @@ class UnifiedModelClient:
         if self._core_client is None:
             try:
                 from app.core.HybridModelClient import HybridModelClient as CoreHybridModelClient
-                from app.core.key_manager import KeyManager
-                from app.core.config import settings
+                from app.core.key_manager import get_shared_key_manager
 
-                km = self._key_manager or KeyManager(settings.api_keys_list)
+                km = self._key_manager or get_shared_key_manager()
                 self._core_client = CoreHybridModelClient(km)
             except Exception as e:
                 print(f"Warning: Core HybridModelClient init failed: {e}")

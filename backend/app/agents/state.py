@@ -162,7 +162,7 @@ class ThoughtSignature:
 class AgentState:
     agent_id: str = ""
     messages: List[str] = field(default_factory=list)
-    blueprint: str = ""
+    blueprint: Dict[str, Any] = field(default_factory=dict)
     
     # Existing fields migrated from TypedDict if needed, or just what user asked
     # User asked for: thought_signature, screenshot_paths, issues

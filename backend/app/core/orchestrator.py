@@ -14,7 +14,7 @@ from app.core.metrics_collector import get_metrics_collector
 # Updated imports for new components
 from app.agents.state import AgentState
 from app.core.persistence import AsyncRedisSaver, LangGraphRedisSaver
-from app.core.key_manager import KeyManager
+from app.core.key_manager import get_shared_key_manager
 from app.core.HybridModelClient import HybridModelClient
 from app.core.model_response import ModelResponse
 from app.core.config import settings
@@ -28,7 +28,6 @@ logger = logging.getLogger(__name__)
 # Initialize Core Services
 USE_REDIS_PERSISTENCE = settings.USE_REDIS_PERSISTENCE
 REDIS_URL = settings.REDIS_URL
-API_KEYS = settings.api_keys_list
 
 # Setup Redis Saver and Key Manager
 redis_saver: Optional[AsyncRedisSaver] = None
@@ -36,7 +35,7 @@ if USE_REDIS_PERSISTENCE:
     redis_saver = AsyncRedisSaver(REDIS_URL)
 
 try:
-    key_manager = KeyManager(API_KEYS)
+    key_manager = get_shared_key_manager()
     hybrid_client = HybridModelClient(key_manager)
 except Exception as e:
     logger.warning(f"Failed to initialize KeyManager: {e}")
