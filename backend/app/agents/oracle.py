@@ -2,7 +2,6 @@ import subprocess
 import os
 import sys
 from app.core.config import settings
-from app.core.sandbox_guard import SandboxGuard
 class OracleAgent:
     def __init__(self):
         pass
@@ -33,28 +32,56 @@ class OracleAgent:
     async def run_tests(self, project_path: str) -> dict:
         """
         Actually runs the tests in the generated project directory.
+        
+        Security:
+        - Validates project_path is within the allowed projects directory
+        - Routes command through SandboxGuard with the correct project root
+        - Limits subprocess timeout and captures output
         """
-        # Auto-detect test file (simplification)
-        test_file = os.path.join(project_path, "tests.py")
+        from pathlib import Path
+        from app.core.filesystem import BASE_PROJECTS_DIR
+        from app.core.sandbox_guard import create_sandbox_guard
+        
+        # Resolve to prevent path traversal
+        resolved_path = Path(project_path).resolve()
+        
+        # Validate project_path is within allowed directories
+        try:
+            resolved_path.relative_to(Path(BASE_PROJECTS_DIR).resolve())
+        except ValueError:
+            return {
+                "passed": False,
+                "details": "Project path is outside the allowed projects directory"
+            }
+        
+        # Auto-detect test file
+        test_file = os.path.join(str(resolved_path), "tests.py")
         if not os.path.exists(test_file):
-             # Try to create one if missing? or just fail. 
-             # For now, if no tests, pass with warning.
-             return {"passed": True, "details": "No tests found to run."}
+            return {"passed": True, "details": "No tests found to run."}
              
         try:
-            # Guard subprocess call
+            # Create a properly-rooted SandboxGuard for this project
+            guard = create_sandbox_guard(project_root=str(resolved_path))
+            
+            # Validate the command through SandboxGuard
             cmd_str = f"{sys.executable} -m pytest {test_file}"
-            guard = SandboxGuard(project_root=project_path)
             allowed, reason = guard.check_command(cmd_str)
             if not allowed:
                 return {"passed": False, "details": f"SandboxGuard blocked test execution: {reason}"}
-            # Run pytest
+            
+            # Validate test file path is within project root
+            file_allowed, file_reason = guard.check_file_access(test_file)
+            if not file_allowed:
+                return {"passed": False, "details": f"SandboxGuard blocked file access: {file_reason}"}
+            
+            # Run pytest with sanitized environment
             result = subprocess.run(
                 [sys.executable, "-m", "pytest", test_file], 
                 capture_output=True, 
                 text=True,
-                cwd=project_path,
-                timeout=10
+                cwd=str(resolved_path),
+                timeout=30,
+                env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
             )
             
             passed = result.returncode == 0
@@ -63,5 +90,9 @@ class OracleAgent:
                 "details": result.stdout if passed else result.stderr + "\n" + result.stdout
             }
             
+        except subprocess.TimeoutExpired:
+            return {"passed": False, "details": "Test execution timed out (30s limit)"}
         except Exception as e:
-            return {"passed": False, "details": f"Execution Error: {str(e)}"}
+            import logging
+            logging.getLogger(__name__).error(f"Oracle test execution error: {e}", exc_info=True)
+            return {"passed": False, "details": "Test execution failed due to an internal error"}

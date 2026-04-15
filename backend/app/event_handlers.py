@@ -2,8 +2,29 @@
 # Imports sio from socket_manager (no circular import)
 
 import asyncio
+import logging
 from datetime import datetime
 from app.core.socket_manager import sio
+
+logger = logging.getLogger(__name__)
+
+
+def _sanitize_error(e: Exception) -> str:
+    """
+    Return a user-safe error message.
+    
+    Internal details (module paths, stack frames, exception types)
+    are logged server-side but never sent to WebSocket clients.
+    """
+    msg = str(e)
+    # Strip common internal prefixes that leak module paths
+    for prefix in ["app.", "backend.", "core.", "agents.", "services."]:
+        msg = msg.replace(prefix, "")
+    # Truncate and genericize if it looks like a traceback
+    if "Traceback" in msg or "File \"" in msg or len(msg) > 200:
+        return "An internal error occurred. Please check server logs for details."
+    # Cap length
+    return msg[:150]
 
 @sio.event
 async def connect(sid, environ):
@@ -152,13 +173,12 @@ async def _setup_vscode_environment(sid, project_id):
             }, room=sid)
             await sio.emit('agent_log', {'agent_name': 'SYSTEM', 'message': f"⚠️ VS Code setup failed: {result.get('message', 'Unknown error')}"}, room=sid)
     except Exception as e:
-        import traceback
-        traceback.print_exc()
+        logger.error(f"VS Code setup error for {project_id}", exc_info=True)
         await sio.emit('vscode_error', {
             'project_id': project_id,
-            'error': str(e)
+            'error': 'Failed to set up VS Code environment'
         }, room=sid)
-        await sio.emit('agent_log', {'agent_name': 'SYSTEM', 'message': f"⚠️ VS Code setup error: {str(e)[:100]}"}, room=sid)
+        await sio.emit('agent_log', {'agent_name': 'SYSTEM', 'message': '⚠️ VS Code setup encountered an error'}, room=sid)
 
 
 def _enhance_prompt(prompt: str) -> str:
@@ -266,10 +286,8 @@ async def start_mission(sid, data):
         await _stream_graph_events(sid, graph, initial_state, config, project_id)
         await _setup_vscode_environment(sid, project_id)
     except Exception as e:
-        print(f"Graph Error: {e}")
-        import traceback
-        traceback.print_exc()
-        await sio.emit('mission_error', {'detail': str(e)}, room=sid)
+        logger.error(f"Graph execution error for mission", exc_info=True)
+        await sio.emit('mission_error', {'detail': _sanitize_error(e)}, room=sid)
 
 
 @sio.event
@@ -311,9 +329,8 @@ async def resume_mission(sid, data):
         await manager.delete_checkpoint(job_id)
         
     except Exception as e:
-        import traceback
-        traceback.print_exc()
-        await sio.emit('mission_error', {'detail': str(e)}, room=sid)
+        logger.error(f"Resume mission error for {job_id}", exc_info=True)
+        await sio.emit('mission_error', {'detail': _sanitize_error(e)}, room=sid)
 
 
 @sio.event
@@ -338,11 +355,10 @@ async def run_preview_browser_test(sid, data):
         result = await service.run_test(project_id, level, sid=sid)
         await sio.emit('preview_test_complete', result, room=sid)
     except Exception as e:
-        import traceback
-        traceback.print_exc()
+        logger.error(f"Preview browser test error for {project_id}", exc_info=True)
         await sio.emit('preview_test_complete', {
             'overall_status': 'ERROR',
-            'error': str(e),
+            'error': _sanitize_error(e),
         }, room=sid)
 
 
@@ -411,6 +427,5 @@ async def send_to_fix(sid, data):
         await _stream_graph_events(sid, graph, state, config, project_id)
 
     except Exception as e:
-        import traceback
-        traceback.print_exc()
-        await sio.emit('mission_error', {'detail': str(e)}, room=sid)
+        logger.error(f"Send-to-fix error for {project_id}", exc_info=True)
+        await sio.emit('mission_error', {'detail': _sanitize_error(e)}, room=sid)
