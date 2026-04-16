@@ -1,6 +1,7 @@
 "use client"
 
 import { socket } from "@/lib/socket"
+import { authFetch } from "@/lib/auth"
 import type { LogLevel } from "@/types/socket"
 
 interface UseWarRoomActionsProps {
@@ -46,7 +47,7 @@ export function useWarRoomActions({
 
     const fetchProjectFiles = async (id: string) => {
         try {
-            const res = await fetch(`${API_URL}/api/projects/${id}/files`)
+            const res = await authFetch(`/api/projects/${id}/files`)
             const data = await res.json()
             setFiles(data); setFileList(Object.keys(data).sort())
             if (Object.keys(data).length > 0) setSelectedFile(Object.keys(data).sort()[0])
@@ -68,7 +69,7 @@ export function useWarRoomActions({
         addLog('SYSTEM', '🚀 Creating E2B cloud sandbox...', 'info')
 
         try {
-            const res = await fetch(`${API_URL}/api/execute/${projectId}`, { method: 'POST' })
+            const res = await authFetch(`/api/execute/${projectId}`, { method: 'POST' })
             const data = await res.json()
             setIsLoadingPreview(false)
 
@@ -112,7 +113,7 @@ export function useWarRoomActions({
         addLog('SYSTEM', '🔄 Syncing files before shutdown...', 'info')
         try {
             try {
-                await fetch(`${API_URL}/api/studio/${projectId}/sync`, { method: 'POST' })
+                await authFetch(`/api/studio/${projectId}/sync`, { method: 'POST' })
                 addLog('SYSTEM', '✅ Files synced.', 'success')
             } catch (e) {
                 addLog('SYSTEM', '⚠️ Sync failed, stopping anyway...', 'warning')
@@ -120,9 +121,9 @@ export function useWarRoomActions({
 
             try {
                 try {
-                    await fetch(`${API_URL}/api/vscode/stop/${projectId}`, { method: 'POST' })
+                    await authFetch(`/api/vscode/stop/${projectId}`, { method: 'POST' })
                 } catch {
-                    await fetch(`${API_URL}/api/stop/${projectId}`, { method: 'POST' })
+                    await authFetch(`/api/stop/${projectId}`, { method: 'POST' })
                 }
                 setExecutionStatus('stopped')
                 setShowPreview(false)
@@ -144,7 +145,7 @@ export function useWarRoomActions({
         if (!projectId) return
         addLog('TESTER', 'Analyzing execution logs...', 'info')
         try {
-            const res = await fetch(`${API_URL}/api/debug/${projectId}`, { method: 'POST' })
+            const res = await authFetch(`/api/debug/${projectId}`, { method: 'POST' })
             const data = await res.json()
             if (data.issues_found?.length > 0) {
                 data.issues_found.forEach((issue: string) => addLog('TESTER', `Issue: ${issue}`, 'warning'))
@@ -159,6 +160,7 @@ export function useWarRoomActions({
 
     const handleDownload = async () => {
         if (!projectId) return
+        const API_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000"
         window.open(`${API_URL}/api/projects/${projectId}/download`, '_blank')
         addLog('SYSTEM', 'Download started', 'success')
     }
@@ -167,7 +169,7 @@ export function useWarRoomActions({
         if (!projectId) return
         addLog('DOCUMENTER', 'Generating README.md...', 'info')
         try {
-            const res = await fetch(`${API_URL}/api/generate-docs/${projectId}`, { method: 'POST' })
+            const res = await authFetch(`/api/generate-docs/${projectId}`, { method: 'POST' })
             const data = await res.json()
             if (data.status === 'generated') {
                 addLog('DOCUMENTER', 'README.md generated successfully', 'success')
@@ -185,7 +187,7 @@ export function useWarRoomActions({
 
         addLog('SYSTEM', 'AI editing file...', 'info')
         try {
-            const res = await fetch(`${API_URL}/api/update-file-ai/${projectId}`, {
+            const res = await authFetch(`/api/update-file-ai/${projectId}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ file_path: selectedFile, instruction })
@@ -203,7 +205,7 @@ export function useWarRoomActions({
     const handleDeleteFile = async (path: string) => {
         if (!projectId) return
         try {
-            const res = await fetch(`${API_URL}/api/projects/${projectId}/files?path=${encodeURIComponent(path)}`, {
+            const res = await authFetch(`/api/projects/${projectId}/files?path=${encodeURIComponent(path)}`, {
                 method: 'DELETE'
             })
             if (res.ok) {

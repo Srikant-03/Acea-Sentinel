@@ -352,6 +352,32 @@ async def virtuoso_node(state: AgentState):
                 "message": f"⚠️ {w}"
             })
     
+    # --- Streaming: emit each file to frontend as code_chunk events ---
+    ENABLE_STREAMING = os.getenv("ENABLE_STREAMING", "true").lower() == "true"
+    if ENABLE_STREAMING:
+        for file_path, content in new_files.items():
+            # Emit file header
+            await sm.emit("code_chunk", {
+                "type": "file_start",
+                "path": file_path,
+                "total_lines": content.count("\n") + 1
+            })
+            # Emit content in chunks (every 20 lines for performance)
+            lines = content.split("\n")
+            chunk_size = 20
+            for i in range(0, len(lines), chunk_size):
+                chunk = "\n".join(lines[i:i + chunk_size])
+                await sm.emit("code_chunk", {
+                    "type": "content",
+                    "path": file_path,
+                    "chunk": chunk,
+                    "line_start": i + 1
+                })
+            await sm.emit("code_chunk", {
+                "type": "file_end",
+                "path": file_path
+            })
+    
     write_project_files(state.project_id, new_files)
     
     # Track which files actually changed (for incremental test generation)

@@ -133,9 +133,54 @@ class HybridModelClient:
                     # Non-transient error — fail fast
                     raise
 
+        # --- Ollama Fallback: try local model before giving up ---
+        try:
+            from app.core.local_model import OllamaClient
+            ollama = OllamaClient()
+            if await ollama.is_available():
+                logger.info("HybridModelClient: All Gemini keys exhausted — falling back to Ollama")
+                await ollama.select_best_model()
+                ollama_result = await ollama.generate(prompt, json_mode=json_mode)
+                return ModelResponse(output=ollama_result, thought_signature="")
+        except Exception as ollama_err:
+            logger.warning(f"HybridModelClient: Ollama fallback failed: {ollama_err}")
+
         raise RuntimeError(
-            f"Failed to generate after {max_retries} attempts. Last error: {last_error}"
+            f"Failed to generate after {max_retries} attempts (Ollama unavailable). Last error: {last_error}"
         )
+
+    async def generate_stream(self, prompt: str, json_mode: bool = False, **kwargs):
+        """
+        Streaming generation — yields text chunks as they arrive from Gemini.
+        Falls back to non-streaming generate() if streaming fails.
+        
+        Usage:
+            async for chunk in client.generate_stream(prompt):
+                print(chunk, end="")
+        """
+        # Build config for JSON mode if requested
+        if json_mode:
+            from google.genai import types
+            kwargs.setdefault('config', types.GenerateContentConfig(
+                response_mime_type="application/json"
+            ))
+
+        model_name = 'gemini-2.5-flash'
+        client = self.key_manager.get_client()
+
+        try:
+            response_stream = await client.aio.models.generate_content_stream(
+                model=model_name,
+                contents=prompt,
+                **kwargs
+            )
+            async for chunk in response_stream:
+                if chunk.text:
+                    yield chunk.text
+        except Exception as e:
+            logger.warning(f"HybridModelClient: Streaming failed ({str(e)[:60]}), falling back to generate()")
+            result = await self.generate(prompt, json_mode=json_mode, **kwargs)
+            yield result.output
 
     async def generate_with_image(
         self, 

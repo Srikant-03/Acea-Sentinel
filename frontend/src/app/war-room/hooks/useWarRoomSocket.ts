@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { socket } from "@/lib/socket"
+import { authFetch, getToken } from "@/lib/auth"
 import type { AgentState } from "@/lib/events"
 import type {
     AgentLog,
@@ -161,7 +162,7 @@ export function useWarRoomSocket(): UseWarRoomSocketReturn {
 
     const fetchProjectFiles = async (id: string) => {
         try {
-            const res = await fetch(`${API_URL}/api/projects/${id}/files`)
+            const res = await authFetch(`/api/projects/${id}/files`)
             const data = await res.json()
             setFiles(data); setFileList(Object.keys(data).sort())
             if (Object.keys(data).length > 0) setSelectedFileFromList(Object.keys(data).sort()[0])
