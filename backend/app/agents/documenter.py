@@ -20,7 +20,7 @@ class DocumenterAgent:
         from app.core.local_model import HybridModelClient
         from app.core.socket_manager import SocketManager
         
-        client = HybridModelClient()
+        client = HybridModelClient(agent_name="documenter")
         sm = SocketManager()
         
         await sm.emit("agent_log", {"agent_name": "DOCUMENTER", "message": "Generating README.md..."})

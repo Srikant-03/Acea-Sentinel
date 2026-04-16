@@ -27,7 +27,7 @@ class VirtuosoRepairer:
         from app.core.local_model import HybridModelClient
         from app.core.socket_manager import SocketManager
 
-        client = HybridModelClient()
+        client = HybridModelClient(agent_name="virtuoso_repairer")
         sm = SocketManager()
 
         files_to_fix = {}  # path -> instruction
@@ -368,7 +368,7 @@ replacement lines
         from app.core.local_model import HybridModelClient
         from app.core.socket_manager import SocketManager
 
-        client = HybridModelClient()
+        client = HybridModelClient(agent_name="virtuoso_repairer")
         sm = SocketManager()
 
         fixes_prompt = "\n".join(f"- {s}" for s in fix_suggestions)
@@ -528,7 +528,7 @@ If no change is needed for this file, return: NO_CHANGES_NEEDED
         from app.core.local_model import HybridModelClient
         from app.core.socket_manager import SocketManager
 
-        client = HybridModelClient()
+        client = HybridModelClient(agent_name="virtuoso_repairer")
         sm = SocketManager()
 
         files_to_rewrite = affected_files[:3]
@@ -606,7 +606,7 @@ Return JSON:
         from app.core.local_model import HybridModelClient
         from app.core.socket_manager import SocketManager
 
-        client = HybridModelClient()
+        client = HybridModelClient(agent_name="virtuoso_repairer")
         sm = SocketManager()
 
         error_summary = "\n".join(f"- {e[:150]}" for e in errors[:5])
@@ -685,7 +685,7 @@ Return JSON:
         from app.core.local_model import HybridModelClient
         from app.core.socket_manager import SocketManager
 
-        client = HybridModelClient()
+        client = HybridModelClient(agent_name="virtuoso_repairer")
         sm = SocketManager()
 
         config_patterns = [

@@ -23,42 +23,44 @@ export function StudioModals({
         <>
             {/* Enter Studio Confirmation */}
             {showStudioConfirm && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-                    <div className="bg-[#09090b] border border-purple-500/30 p-8 rounded-2xl max-w-md w-full shadow-[0_0_50px_rgba(168,85,247,0.2)]">
-                        <h3 className="text-xl font-orbitron font-bold text-white mb-4 flex items-center gap-3">
-                            <Monitor className="w-6 h-6 text-purple-400" />
-                            ENTER STUDIO MODE
+                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-md animate-in fade-in duration-200">
+                    <div className="bg-[#0e0e11] border border-white/10 p-8 rounded-xl max-w-[420px] w-full shadow-2xl">
+                        <h3 className="text-[13px] font-orbitron font-bold text-zinc-100 mb-5 flex items-center gap-3 tracking-widest uppercase">
+                            <Monitor className="w-5 h-5 text-purple-400/80" />
+                            Enable Studio Mode
                         </h3>
-                        <div className="space-y-4 text-zinc-400 text-sm leading-relaxed">
-                            <p>You are about to assume <span className="text-white font-bold">Manual Authority</span>.</p>
-                            <ul className="space-y-2 border-l-2 border-purple-500/20 pl-4 my-4">
-                                <li className="flex items-start gap-2">
-                                    <span className="text-purple-400 mt-0.5">⚠️</span>
-                                    <span>Autonomous agents will be <strong>PAUSED</strong>.</span>
-                                </li>
-                                <li className="flex items-start gap-2">
-                                    <span className="text-purple-400 mt-0.5">🛡️</span>
-                                    <span>Self-healing guardrails are <strong>DISABLED</strong>.</span>
-                                </li>
-                                <li className="flex items-start gap-2">
-                                    <span className="text-purple-400 mt-0.5">💸</span>
-                                    <span>Session costs may increase due to desktop streaming.</span>
-                                </li>
-                            </ul>
-                            <p>Are you sure you want to proceed?</p>
+                        <div className="space-y-4 text-zinc-400 text-xs leading-relaxed">
+                            <p>You are about to assume <span className="text-zinc-200 font-semibold">Manual Authority</span> over the codebase.</p>
+                            
+                            <div className="bg-[#141418] border border-white/5 rounded-lg p-4 my-4 flex flex-col gap-3">
+                                <div className="flex items-start gap-3">
+                                    <div className="w-1.5 h-1.5 rounded-full bg-amber-500/80 mt-1.5 shadow-[0_0_8px_rgba(245,158,11,0.5)]" />
+                                    <p>Autonomous agents will be <strong className="text-zinc-300 font-medium tracking-wide">PAUSED</strong></p>
+                                </div>
+                                <div className="flex items-start gap-3">
+                                    <div className="w-1.5 h-1.5 rounded-full bg-red-500/80 mt-1.5 shadow-[0_0_8px_rgba(239,68,68,0.5)]" />
+                                    <p>Self-healing guardrails are <strong className="text-zinc-300 font-medium tracking-wide">DISABLED</strong></p>
+                                </div>
+                                <div className="flex items-start gap-3">
+                                    <div className="w-1.5 h-1.5 rounded-full bg-cyan-500/80 mt-1.5 shadow-[0_0_8px_rgba(6,182,212,0.5)]" />
+                                    <p>Streaming costs may apply</p>
+                                </div>
+                            </div>
+                            
+                            <p className="text-zinc-500 pt-2">Are you sure you want to proceed?</p>
                         </div>
                         <div className="flex justify-end gap-3 mt-8">
                             <button
                                 onClick={onCancelStudio}
-                                className="px-4 py-2 text-zinc-400 hover:text-white font-orbitron text-xs tracking-wider transition-colors"
+                                className="px-5 py-2.5 text-zinc-500 hover:text-zinc-300 font-orbitron text-[10px] uppercase tracking-widest transition-colors"
                             >
-                                CANCEL
+                                Cancel
                             </button>
                             <button
                                 onClick={onConfirmStudio}
-                                className="px-6 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-lg font-orbitron text-xs font-bold tracking-wider shadow-lg hover:shadow-purple-500/20 transition-all"
+                                className="px-5 py-2.5 bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 border border-purple-500/20 hover:border-purple-500/40 rounded-lg font-orbitron text-[10px] uppercase font-bold tracking-widest transition-all"
                             >
-                                CONFIRM ACCESS
+                                Confirm Access
                             </button>
                         </div>
                     </div>
@@ -67,29 +69,30 @@ export function StudioModals({
 
             {/* Exit Studio Confirmation */}
             {showExitStudioConfirm && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-                    <div className="bg-[#09090b] border border-blue-500/30 p-8 rounded-2xl max-w-md w-full shadow-[0_0_50px_rgba(59,130,246,0.2)]">
-                        <h3 className="text-xl font-orbitron font-bold text-white mb-4 flex items-center gap-3">
-                            <Shield className="w-6 h-6 text-blue-400" />
-                            RETURN TO PREVIEW
+                <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-md animate-in fade-in duration-200">
+                    <div className="bg-[#0e0e11] border border-white/10 p-8 rounded-xl max-w-[420px] w-full shadow-2xl">
+                        <h3 className="text-[13px] font-orbitron font-bold text-zinc-100 mb-5 flex items-center gap-3 tracking-widest uppercase">
+                            <Shield className="w-5 h-5 text-zinc-400" />
+                            Return to Platform
                         </h3>
-                        <p className="text-zinc-400 text-sm mb-6 leading-relaxed">
-                            Returning to Preview Mode will <strong>terminate</strong> the desktop session and <strong>resume</strong> autonomous agents.
-                            <br /><br />
-                            Ensure all manual changes are saved.
-                        </p>
+                        <div className="text-zinc-400 text-xs leading-relaxed">
+                            <p>Returning to Codebase Mode will <strong className="text-zinc-200">terminate</strong> the desktop session and <strong className="text-zinc-200">resume</strong> autonomous agents.</p>
+                            <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 my-5 text-amber-500/90 text-[11px] font-mono tracking-wide">
+                                ⚠️ ENSURE MANUAL CHANGES ARE SAVED.
+                            </div>
+                        </div>
                         <div className="flex justify-end gap-3 mt-8">
                             <button
                                 onClick={onCancelExit}
-                                className="px-4 py-2 text-zinc-400 hover:text-white font-orbitron text-xs tracking-wider transition-colors"
+                                className="px-5 py-2.5 text-zinc-500 hover:text-zinc-300 font-orbitron text-[10px] uppercase tracking-widest transition-colors"
                             >
-                                STAY IN STUDIO
+                                Stay in Studio
                             </button>
                             <button
                                 onClick={onConfirmExit}
-                                className="px-6 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-orbitron text-xs font-bold tracking-wider shadow-lg hover:shadow-blue-500/20 transition-all"
+                                className="px-5 py-2.5 bg-white/5 hover:bg-white/10 text-zinc-300 border border-white/10 rounded-lg font-orbitron text-[10px] uppercase font-bold tracking-widest transition-all"
                             >
-                                RESUME AGENTS
+                                Resume Agents
                             </button>
                         </div>
                     </div>

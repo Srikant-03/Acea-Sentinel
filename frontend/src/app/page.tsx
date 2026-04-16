@@ -4,6 +4,7 @@ import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from "framer-motion"
+import { signIn } from "next-auth/react"
 import { Shield, User, Lock, ArrowRight, UserPlus, LogIn } from "lucide-react"
 import { Button } from "@/components/ui/button"
 
@@ -26,10 +27,18 @@ export default function Home() {
 
   // Auto-redirect if already authenticated
   useEffect(() => {
-    const token = localStorage.getItem("acea_token")
-    if (token) {
-      router.push("/war-room")
+    const checkSession = async () => {
+      try {
+        const res = await fetch("/api/auth/session", { cache: "no-store" })
+        const session = await res.json()
+        if (session?.user) {
+          router.push("/war-room")
+        }
+      } catch {
+        // Ignore session check failures on initial load.
+      }
     }
+    checkSession()
   }, [router])
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -38,23 +47,19 @@ export default function Home() {
     setLoading(true)
 
     try {
-      const res = await fetch(`${API_URL}/api/auth/token`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, password }),
+      const result = await signIn("credentials", {
+        username,
+        password,
+        redirect: false,
       })
 
-      if (!res.ok) {
-        const data = await res.json()
-        throw new Error(data.detail || "Login failed")
+      if (!result?.ok) {
+        throw new Error("Invalid username or password")
       }
 
-      const data = await res.json()
-      localStorage.setItem("acea_token", data.access_token)
-      localStorage.setItem("acea_user", JSON.stringify(data.user))
       router.push("/war-room")
-    } catch (err: any) {
-      setError(err.message || "Login failed")
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Login failed")
     } finally {
       setLoading(false)
     }
@@ -94,8 +99,8 @@ export default function Home() {
         setMode("login")
         setSuccess("")
       }, 1500)
-    } catch (err: any) {
-      setError(err.message || "Registration failed")
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Registration failed")
     } finally {
       setLoading(false)
     }

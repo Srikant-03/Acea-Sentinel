@@ -1,59 +1,66 @@
 # app/core/key_manager.py
+# Generic API key manager with round-robin rotation and exhaustion tracking.
+# Previously tied to google.genai GeminiClient; now provider-agnostic.
+
 from typing import List, Optional, Set
-from google.genai import Client as GeminiClient
 import os
 
+
 class KeyManager:
+    """
+    Provider-agnostic API key manager.
+    
+    Tracks a list of API keys, rotates through them round-robin,
+    and marks exhausted keys so they are skipped.
+    """
+
     def __init__(self, keys: Optional[List[str]] = None):
         if keys is None:
             from app.core.config import settings
-            keys = settings.api_keys_list
-            
+            keys = settings.groq_api_keys_list
+
         if not keys:
-             # Fallback to env or empty list, but orchestrator should provide them.
-             print("Warning: KeyManager initialized with no keys.")
-             
+            print("Warning: KeyManager initialized with no keys.")
+
         self.keys = keys or []
         self.index = 0
         self.exhausted: Set[str] = set()
-        # list of 30+ Gemini API keys
-        # current key index
-        # optionally track exhausted keys
 
-    def get_client(self) -> GeminiClient:
-        """Return a GeminiClient authenticated with the current key."""
+    def get_key(self) -> str:
+        """Return the current API key string."""
         if not self.keys:
             raise RuntimeError("No API keys available in KeyManager.")
-        
-        # Check if all keys are exhausted
+
         if len(self.exhausted) >= len(self.keys):
-             raise RuntimeError("All API keys have been exhausted.")
+            raise RuntimeError("All API keys have been exhausted.")
 
         key = self.keys[self.index]
-        
+
         # If current key is exhausted, try to rotate immediately
         if key in self.exhausted:
             self.rotate_key()
             key = self.keys[self.index]
 
-        client = GeminiClient(api_key=key)
-        return client
+        return key
+
+    # Backward-compat alias: old code called get_client() to get a GeminiClient.
+    # Now returns the key string; callers that still call get_client() will get
+    # a string which is fine for basic key-management purposes.
+    def get_client(self):
+        """Backward-compat: returns the current API key string."""
+        return self.get_key()
 
     def rotate_key(self) -> None:
         """Advance index to the next non-exhausted key (wrap-around)."""
         if not self.keys:
             raise RuntimeError("No keys to rotate.")
-        
-        # Cycle until finding a non-exhausted key
+
         n = len(self.keys)
-        # Try n times to find a usable key
-        start_index = self.index
         for _ in range(n):
             self.index = (self.index + 1) % n
             if self.keys[self.index] not in self.exhausted:
                 return
-        
-        # If loop completes without return, all keys are exhausted
+
         raise RuntimeError("All API keys have been exhausted.")
 
     def mark_exhausted(self, key: str) -> None:
@@ -62,21 +69,19 @@ class KeyManager:
 
 
 # ── Singleton shared KeyManager ──────────────────────────────────
-# All agents should use this so exhausted-key tracking is coordinated.
-# When one agent exhausts a key, every other agent sees it immediately.
 _shared_key_manager: Optional[KeyManager] = None
 
 
 def get_shared_key_manager() -> KeyManager:
     """
     Return the process-wide shared KeyManager singleton.
-    
-    Creates it on first call using settings.api_keys_list.
+
+    Creates it on first call using settings.groq_api_keys_list.
     All agents share the same instance so that exhausted keys
     are tracked globally — no wasted retry cycles.
     """
     global _shared_key_manager
     if _shared_key_manager is None:
         from app.core.config import settings
-        _shared_key_manager = KeyManager(settings.api_keys_list)
+        _shared_key_manager = KeyManager(settings.groq_api_keys_list)
     return _shared_key_manager

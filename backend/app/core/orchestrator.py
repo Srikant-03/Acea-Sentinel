@@ -35,10 +35,9 @@ if USE_REDIS_PERSISTENCE:
     redis_saver = AsyncRedisSaver(REDIS_URL)
 
 try:
-    key_manager = get_shared_key_manager()
-    hybrid_client = HybridModelClient(key_manager)
+    hybrid_client = HybridModelClient()
 except Exception as e:
-    logger.warning(f"Failed to initialize KeyManager: {e}")
+    logger.warning(f"Failed to initialize HybridModelClient: {e}")
     hybrid_client = None
 
 # --- Lazy Agent Initialization ---
@@ -834,13 +833,16 @@ def _validate_file_structure(files: dict, tech_stack: str = "auto") -> list:
                         **pkg.get("dependencies", {}),
                         **pkg.get("devDependencies", {})
                     }
-                    if "@tailwindcss/postcss" not in all_deps:
+                    # Tailwind CSS v4 requires both packages
+                    needs_tailwindcss = "tailwindcss" not in all_deps or not all_deps["tailwindcss"].startswith("^4")
+                    if "@tailwindcss/postcss" not in all_deps or needs_tailwindcss:
                         dev_deps = pkg.get("devDependencies", {})
                         dev_deps["@tailwindcss/postcss"] = "^4.0.0"
+                        dev_deps["tailwindcss"] = "^4.0.0"
                         pkg["devDependencies"] = dev_deps
                         files[pkg_path] = _json.dumps(pkg, indent=2)
                         warnings.append(
-                            f"AUTO-FIX: Added @tailwindcss/postcss to {pkg_path} devDependencies"
+                            f"AUTO-FIX: Added/Upgraded @tailwindcss/postcss and tailwindcss v4 to {pkg_path} devDependencies"
                         )
                 except (_json.JSONDecodeError, TypeError):
                     pass

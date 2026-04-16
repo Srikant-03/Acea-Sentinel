@@ -9,6 +9,18 @@ interface LogPanelProps {
 export function LogPanel({ logs }: LogPanelProps) {
     const scrollRef = useRef<HTMLDivElement>(null)
 
+    const formatTimestamp = (timestamp: unknown) => {
+        if (timestamp instanceof Date) {
+            return timestamp.toLocaleTimeString()
+        }
+
+        if (typeof timestamp === "string" && timestamp.trim()) {
+            return timestamp
+        }
+
+        return new Date().toLocaleTimeString()
+    }
+
     // Auto-scroll to bottom on new logs
     useEffect(() => {
         if (scrollRef.current) {
@@ -38,7 +50,7 @@ export function LogPanel({ logs }: LogPanelProps) {
                 ) : (
                     logs.map((log: any, i) => ( // Using any for compatibility with existing page state
                         <div key={i} className="flex gap-3 group hover:bg-white/5 py-0.5 px-2 rounded -mx-2 transition-colors">
-                            <span className="text-zinc-600 shrink-0 text-[10px] w-14">{log.timestamp || new Date().toLocaleTimeString()}</span>
+                            <span className="text-zinc-600 shrink-0 text-[10px] w-14">{formatTimestamp(log.timestamp)}</span>
                             <span className={`
                     shrink-0 uppercase font-bold text-[10px] w-20 
                     ${log.type === 'error' ? 'text-rose-400' : ''}

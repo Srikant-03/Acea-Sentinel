@@ -1,67 +1,52 @@
 # app/core/HybridModelClient.py
+# Cloud-first model client using Groq API with Ollama fallback.
+# Previously used Google Gemini; now routes through GroqClient.
+
 import asyncio
 import base64
 import logging
 import time
-from google.genai import Client as GeminiClient, errors as genai_exceptions
-from app.core.key_manager import KeyManager
+
+from app.core.groq_client import GroqClient, get_shared_groq_key_manager, get_model_for_agent
 from app.core.model_response import ModelResponse
 from app.core.config import settings
 from app.core.cache import cache as ai_cache
 
 logger = logging.getLogger(__name__)
 
-# Transient error patterns that should trigger retry with backoff
-_TRANSIENT_PATTERNS = [
-    "RESOURCE_EXHAUSTED",
-    "UNAVAILABLE",
-    "INTERNAL",
-    "DEADLINE_EXCEEDED",
-    "503",
-    "500",
-    "ConnectionError",
-    "ConnectionReset",
-    "TimeoutError",
-    "ServerDisconnectedError",
-]
-
-def _is_transient(exc: Exception) -> bool:
-    """Check if an exception is transient (worth retrying)."""
-    err_str = str(exc)
-    status_code = getattr(exc, 'status_code', 0)
-    if status_code in (429, 500, 502, 503, 504):
-        return True
-    return any(p in err_str for p in _TRANSIENT_PATTERNS)
-
-def _is_quota_error(exc: Exception) -> bool:
-    """Check if this is specifically a quota/rate-limit error."""
-    return "RESOURCE_EXHAUSTED" in str(exc) or getattr(exc, 'status_code', 0) == 429
-
 
 class HybridModelClient:
-    def __init__(self, key_manager: KeyManager):
-        self.key_manager = key_manager
+    """
+    Core model client: Groq API (primary) with Ollama fallback.
 
-    async def generate(self, prompt: str, json_mode: bool = False, **kwargs) -> ModelResponse:
+    Provides the same public API as the old Gemini-based client:
+    - generate(prompt, json_mode, agent_name) → ModelResponse
+    - generate_stream(prompt, json_mode, agent_name) → async generator
+    - generate_with_image(prompt, image_base64, ..., agent_name) → str
+
+    The agent_name parameter selects the optimal Groq model from
+    the centralized routing table in groq_client.py.
+    """
+
+    def __init__(self, key_manager=None):
+        # key_manager param kept for backward-compat with callers that pass it;
+        # internally we always use the Groq key manager.
+        self._groq_client = GroqClient()
+
+    async def generate(
+        self,
+        prompt: str,
+        json_mode: bool = False,
+        agent_name: str = "default",
+        **kwargs,
+    ) -> ModelResponse:
         """
-        Send prompt to Gemini, auto-rotating keys on rate-limit errors.
-        Includes exponential backoff for transient failures.
+        Send prompt to Groq, auto-rotating keys on rate-limit errors.
         Returns ModelResponse(output: str, thought_signature: str).
         """
-        keys = self.key_manager.keys or []
-        max_retries = max(len(keys) + 2, 5)
-        base_delay = 1.0  # seconds
-        max_delay = 30.0  # cap backoff at 30s
-
-        # Build config for JSON mode if requested
-        if json_mode:
-            from google.genai import types
-            kwargs.setdefault('config', types.GenerateContentConfig(
-                response_mime_type="application/json"
-            ))
+        model_name = get_model_for_agent(agent_name)
 
         # --- Cache check: skip API call entirely on hit ---
-        model_name = 'gemini-2.5-flash'
         if settings.ENABLE_CACHE:
             try:
                 cached = await ai_cache.get(prompt, model_name, json_mode=json_mode)
@@ -71,74 +56,34 @@ class HybridModelClient:
             except Exception:
                 pass  # Cache failure never blocks generation
 
-        last_error = None
-        for attempt in range(max_retries):
-            client = self.key_manager.get_client()
-            try:
-                response = await asyncio.wait_for(
-                    client.aio.models.generate_content(
-                        model=model_name,
-                        contents=prompt,
-                        **kwargs
-                    ),
-                    timeout=settings.GEMINI_TIMEOUT_SECONDS
-                )
-                
-                text_out = response.text
-                thought_sig = getattr(response, 'thought_signature', "")
-                
-                # --- Cache store: save successful response ---
-                if settings.ENABLE_CACHE and text_out:
-                    try:
-                        ttl = settings.CACHE_TTL_HOURS * 3600
-                        await ai_cache.set(prompt, model_name, text_out, ttl=ttl, json_mode=json_mode)
-                    except Exception:
-                        pass  # Cache failure never blocks response
-                
-                return ModelResponse(output=text_out, thought_signature=thought_sig)
+        try:
+            text_out = await self._groq_client.generate(
+                prompt, agent_name=agent_name, json_mode=json_mode
+            )
 
-            except asyncio.TimeoutError:
-                last_error = TimeoutError(f"Gemini API timed out after {settings.GEMINI_TIMEOUT_SECONDS}s (attempt {attempt + 1}/{max_retries})")
-                logger.warning(f"HybridModelClient: Timeout on attempt {attempt + 1}/{max_retries}")
-                # Backoff and retry
-                delay = min(base_delay * (2 ** attempt), max_delay)
-                await asyncio.sleep(delay)
-                continue
-                
-            except Exception as e:
-                last_error = e
-                
-                if _is_quota_error(e):
-                    # Rotate API key and retry immediately
-                    exhausted_key = self.key_manager.keys[self.key_manager.index]
-                    self.key_manager.mark_exhausted(exhausted_key)
-                    try:
-                        self.key_manager.rotate_key()
-                        logger.info(f"HybridModelClient: Key rotated after quota error (attempt {attempt + 1})")
-                        continue  # retry with next key, no delay
-                    except RuntimeError:
-                        raise RuntimeError("All Gemini API keys exhausted; generation failed.")
-                
-                elif _is_transient(e):
-                    # Exponential backoff for transient errors
-                    delay = min(base_delay * (2 ** attempt), max_delay)
-                    logger.warning(
-                        f"HybridModelClient: Transient error on attempt {attempt + 1}/{max_retries}: "
-                        f"{str(e)[:80]}. Retrying in {delay:.1f}s..."
-                    )
-                    await asyncio.sleep(delay)
-                    continue
-                    
-                else:
-                    # Non-transient error — fail fast
-                    raise
+            # --- Cache store: save successful response ---
+            if settings.ENABLE_CACHE and text_out:
+                try:
+                    ttl = settings.CACHE_TTL_HOURS * 3600
+                    await ai_cache.set(prompt, model_name, text_out, ttl=ttl, json_mode=json_mode)
+                except Exception:
+                    pass  # Cache failure never blocks response
 
-        # --- Ollama Fallback: try local model before giving up ---
+            return ModelResponse(output=text_out, thought_signature="")
+
+        except RuntimeError as e:
+            if "exhausted" in str(e).lower():
+                # All Groq keys exhausted — try Ollama fallback
+                return await self._ollama_fallback(prompt, json_mode)
+            raise
+
+    async def _ollama_fallback(self, prompt: str, json_mode: bool) -> ModelResponse:
+        """Ollama fallback when all Groq keys are exhausted."""
         try:
             from app.core.local_model import OllamaClient
             ollama = OllamaClient()
             if await ollama.is_available():
-                logger.info("HybridModelClient: All Gemini keys exhausted — falling back to Ollama")
+                logger.info("HybridModelClient: All Groq keys exhausted — falling back to Ollama")
                 await ollama.select_best_model()
                 ollama_result = await ollama.generate(prompt, json_mode=json_mode)
                 return ModelResponse(output=ollama_result, thought_signature="")
@@ -146,129 +91,59 @@ class HybridModelClient:
             logger.warning(f"HybridModelClient: Ollama fallback failed: {ollama_err}")
 
         raise RuntimeError(
-            f"Failed to generate after {max_retries} attempts (Ollama unavailable). Last error: {last_error}"
+            "Failed to generate: all Groq API keys exhausted and Ollama unavailable."
         )
 
-    async def generate_stream(self, prompt: str, json_mode: bool = False, **kwargs):
+    async def generate_stream(
+        self,
+        prompt: str,
+        json_mode: bool = False,
+        agent_name: str = "default",
+        **kwargs,
+    ):
         """
-        Streaming generation — yields text chunks as they arrive from Gemini.
+        Streaming generation — yields text chunks.
         Falls back to non-streaming generate() if streaming fails.
-        
-        Usage:
-            async for chunk in client.generate_stream(prompt):
-                print(chunk, end="")
         """
-        # Build config for JSON mode if requested
-        if json_mode:
-            from google.genai import types
-            kwargs.setdefault('config', types.GenerateContentConfig(
-                response_mime_type="application/json"
-            ))
-
-        model_name = 'gemini-2.5-flash'
-        client = self.key_manager.get_client()
-
+        # ChatGroq supports streaming via astream; try it
         try:
-            response_stream = await client.aio.models.generate_content_stream(
-                model=model_name,
-                contents=prompt,
-                **kwargs
-            )
-            async for chunk in response_stream:
-                if chunk.text:
-                    yield chunk.text
+            chat = self._groq_client._build_chat(agent_name, json_mode=json_mode)
+            from langchain_core.messages import HumanMessage
+            messages = [HumanMessage(content=prompt)]
+
+            async for chunk in chat.astream(messages):
+                if chunk.content:
+                    yield chunk.content
         except Exception as e:
-            logger.warning(f"HybridModelClient: Streaming failed ({str(e)[:60]}), falling back to generate()")
-            result = await self.generate(prompt, json_mode=json_mode, **kwargs)
+            logger.warning(
+                f"HybridModelClient: Streaming failed ({str(e)[:60]}), falling back to generate()"
+            )
+            result = await self.generate(prompt, json_mode=json_mode, agent_name=agent_name)
             yield result.output
 
     async def generate_with_image(
-        self, 
-        prompt: str, 
-        image_base64: str, 
+        self,
+        prompt: str,
+        image_base64: str,
         image_mime_type: str = "image/png",
-        **kwargs
+        agent_name: str = "browser_validator",
+        **kwargs,
     ) -> str:
         """
-        Send prompt with image to Gemini Vision for visual analysis.
-        Includes exponential backoff for transient failures.
-        
-        Args:
-            prompt: Text prompt describing what to analyze
-            image_base64: Base64 encoded image data
-            image_mime_type: MIME type of the image
-            
+        Send prompt with image to vision-capable Groq model.
+        Uses meta-llama/llama-4-scout-17b-16e-instruct.
+
         Returns:
             String response from the model
         """
-        max_retries = max(len(self.key_manager.keys) + 2, 5)
-        base_delay = 1.0
-        max_delay = 30.0
-
-        last_error = None
-        for attempt in range(max_retries):
-            client = self.key_manager.get_client()
-            try:
-                # Build multimodal content with image and text
-                contents = [
-                    {
-                        "parts": [
-                            {
-                                "inline_data": {
-                                    "mime_type": image_mime_type,
-                                    "data": image_base64
-                                }
-                            },
-                            {
-                                "text": prompt
-                            }
-                        ]
-                    }
-                ]
-                
-                response = await asyncio.wait_for(
-                    client.aio.models.generate_content(
-                        model='gemini-2.0-flash-exp',
-                        contents=contents,
-                        **kwargs
-                    ),
-                    timeout=settings.GEMINI_TIMEOUT_SECONDS
-                )
-                
-                return response.text
-
-            except asyncio.TimeoutError:
-                last_error = TimeoutError(f"Vision API timed out (attempt {attempt + 1}/{max_retries})")
-                logger.warning(f"HybridModelClient: Vision timeout on attempt {attempt + 1}/{max_retries}")
-                delay = min(base_delay * (2 ** attempt), max_delay)
-                await asyncio.sleep(delay)
-                continue
-
-            except Exception as e:
-                last_error = e
-                
-                if _is_quota_error(e):
-                    exhausted_key = self.key_manager.keys[self.key_manager.index]
-                    self.key_manager.mark_exhausted(exhausted_key)
-                    try:
-                        self.key_manager.rotate_key()
-                        logger.info(f"HybridModelClient: Vision key rotated (attempt {attempt + 1})")
-                        continue
-                    except RuntimeError:
-                        raise RuntimeError("All Gemini API keys exhausted; vision generation failed.")
-                
-                elif _is_transient(e):
-                    delay = min(base_delay * (2 ** attempt), max_delay)
-                    logger.warning(
-                        f"HybridModelClient: Vision transient error on attempt {attempt + 1}/{max_retries}: "
-                        f"{str(e)[:80]}. Retrying in {delay:.1f}s..."
-                    )
-                    await asyncio.sleep(delay)
-                    continue
-                    
-                else:
-                    raise
-        
-        raise RuntimeError(
-            f"Failed to generate vision response after {max_retries} attempts. Last error: {last_error}"
-        )
+        try:
+            return await self._groq_client.generate_with_image(
+                prompt=prompt,
+                image_base64=image_base64,
+                image_mime_type=image_mime_type,
+                agent_name=agent_name,
+            )
+        except RuntimeError as e:
+            if "exhausted" in str(e).lower():
+                logger.warning("HybridModelClient: Vision — all keys exhausted, no fallback for vision")
+            raise

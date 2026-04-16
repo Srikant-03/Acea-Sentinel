@@ -7,6 +7,7 @@ import asyncio
 import logging
 import uuid
 import httpx
+from urllib.parse import urlparse
 from typing import Dict, Optional, Any, Callable
 from datetime import datetime, timedelta
 from dataclasses import dataclass, field
@@ -28,10 +29,10 @@ class PreviewSession:
     """Represents a managed preview session."""
     session_id: str
     project_id: str
-    sandbox_url: str  # Internal E2B sandbox URL
-    sandbox_port: int
+    sandbox_url: str  # Full preview base URL or internal host
     created_at: datetime
     expires_at: datetime
+    sandbox_port: Optional[int] = None
     status: PreviewSessionStatus = PreviewSessionStatus.PENDING
     last_accessed: datetime = field(default_factory=datetime.now)
     screenshot_path: Optional[str] = None
@@ -120,7 +121,7 @@ class PreviewProxyService:
         self,
         project_id: str,
         sandbox_url: str,
-        sandbox_port: int = 3000,
+        sandbox_port: Optional[int] = None,
         timeout_minutes: Optional[int] = None
     ) -> PreviewSession:
         """
@@ -128,8 +129,8 @@ class PreviewProxyService:
         
         Args:
             project_id: The project ID
-            sandbox_url: The internal E2B sandbox URL (e.g., https://abc123.e2b.dev)
-            sandbox_port: Port the app is running on inside the sandbox
+            sandbox_url: Full preview URL or raw sandbox host
+            sandbox_port: Optional port when sandbox_url is a raw host
             timeout_minutes: Optional custom timeout
             
         Returns:
@@ -150,7 +151,7 @@ class PreviewProxyService:
         session = PreviewSession(
             session_id=session_id,
             project_id=project_id,
-            sandbox_url=sandbox_url,
+            sandbox_url=sandbox_url.rstrip("/"),
             sandbox_port=sandbox_port,
             created_at=now,
             expires_at=now + timedelta(minutes=timeout),
@@ -225,7 +226,7 @@ class PreviewProxyService:
         session.last_accessed = datetime.now()
         
         # Build target URL
-        target_url = f"{session.sandbox_url}:{session.sandbox_port}{path}"
+        target_url = self._build_target_url(session, path)
         
         try:
             client = await self._get_http_client()
@@ -356,6 +357,19 @@ class PreviewProxyService:
         Returns: {base_url}/preview/{session_id}
         """
         return f"{base_url}/api/preview/{session_id}"
+
+    def _build_target_url(self, session: PreviewSession, path: str) -> str:
+        """Construct a proxy target URL without corrupting E2B port-bound hosts."""
+        normalized_path = path if path.startswith("/") else f"/{path}"
+        base_url = session.sandbox_url.rstrip("/")
+        parsed = urlparse(base_url)
+        host = parsed.hostname or ""
+        e2b_port_bound_host = bool(session.sandbox_port) and host.startswith(f"{session.sandbox_port}-")
+
+        if session.sandbox_port and parsed.port is None and not e2b_port_bound_host:
+            base_url = f"{base_url}:{session.sandbox_port}"
+
+        return f"{base_url}{normalized_path}"
     
     async def cleanup_all(self):
         """Cleanup all sessions and resources."""

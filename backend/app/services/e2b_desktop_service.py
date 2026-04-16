@@ -5,6 +5,7 @@
 import os
 import asyncio
 import logging
+import posixpath
 from typing import Dict, Optional, Any, Callable
 from datetime import datetime, timedelta
 from dataclasses import dataclass, field
@@ -109,6 +110,105 @@ class E2BDesktopService:
     def is_available(self) -> bool:
         """Check if E2B Desktop SDK is available."""
         return E2B_DESKTOP_AVAILABLE and bool(E2B_API_KEY)
+
+    def _get_files_api(self, sandbox: Any):
+        files_api = getattr(sandbox, "files", None)
+        if files_api is not None:
+            return files_api
+
+        files_api = getattr(sandbox, "filesystem", None)
+        if files_api is not None:
+            return files_api
+
+        raise RuntimeError("Desktop sandbox does not expose a supported filesystem API")
+
+    def _create_desktop_sandbox(self, timeout_minutes: int):
+        timeout_seconds = timeout_minutes * 60
+
+        if hasattr(DesktopSandbox, "create"):
+            return DesktopSandbox.create(
+                timeout=timeout_seconds,
+                resolution=(1920, 1080),
+                dpi=96,
+                api_key=E2B_API_KEY,
+            )
+
+        return DesktopSandbox(
+            api_key=E2B_API_KEY,
+            timeout=timeout_seconds,
+        )
+
+    async def _start_stream_and_get_url(self, sandbox: Any) -> Optional[str]:
+        stream = getattr(sandbox, "stream", None)
+        if stream is not None:
+            start = getattr(stream, "start", None)
+            if callable(start):
+                result = start()
+                if asyncio.iscoroutine(result):
+                    await result
+
+            for attr_name in ("get_url", "getUrl"):
+                getter = getattr(stream, attr_name, None)
+                if callable(getter):
+                    url = getter()
+                    if asyncio.iscoroutine(url):
+                        url = await url
+                    return url
+
+        get_vnc_url = getattr(sandbox, "get_vnc_url", None)
+        if callable(get_vnc_url):
+            url = get_vnc_url()
+            if asyncio.iscoroutine(url):
+                url = await url
+            return url
+
+        return None
+
+    def _pause_sandbox(self, sandbox: Any):
+        pause = getattr(sandbox, "pause", None)
+        if callable(pause):
+            pause()
+            return
+
+        raise RuntimeError("Desktop sandbox does not support pause()")
+
+    async def _resume_sandbox(self, session: DesktopSession):
+        resume = getattr(session.sandbox, "resume", None)
+        if callable(resume):
+            result = resume()
+            if asyncio.iscoroutine(result):
+                await result
+            return
+
+        connect = getattr(DesktopSandbox, "connect", None)
+        if callable(connect):
+            session.sandbox = connect(
+                sandbox_id=session.sandbox.sandbox_id,
+                api_key=E2B_API_KEY,
+                timeout=max(session.time_remaining_minutes() * 60, 60),
+            )
+            session.novnc_url = await self._start_stream_and_get_url(session.sandbox)
+            return
+
+        raise RuntimeError("Desktop sandbox does not support resume/connect")
+
+    def _write_file(self, sandbox: Any, path: str, content: str):
+        self._get_files_api(sandbox).write(path, content)
+
+    def _read_file(self, sandbox: Any, path: str) -> str:
+        return self._get_files_api(sandbox).read(path)
+
+    def _path_exists(self, sandbox: Any, path: str) -> bool:
+        files_api = self._get_files_api(sandbox)
+        exists = getattr(files_api, "exists", None)
+        if callable(exists):
+            return exists(path)
+
+        try:
+            files_api.read(path)
+            return True
+        except Exception:
+            return False
     
     async def start_monitoring(self):
         """Start background task for monitoring idle sessions."""
@@ -199,10 +299,7 @@ class E2BDesktopService:
             log("Creating E2B Desktop sandbox...")
             
             # Create desktop sandbox
-            sandbox = DesktopSandbox(
-                api_key=E2B_API_KEY,
-                timeout=timeout_minutes * 60  # Seconds
-            )
+            sandbox = self._create_desktop_sandbox(timeout_minutes)
             
             # Create session record
             import uuid
@@ -240,7 +337,7 @@ class E2BDesktopService:
             
             # Get noVNC URL for streaming
             log("Getting noVNC stream URL...")
-            novnc_url = sandbox.get_vnc_url()
+            novnc_url = await self._start_stream_and_get_url(sandbox)
             session.novnc_url = novnc_url
             session.status = DesktopSessionStatus.READY
             
@@ -269,21 +366,9 @@ class E2BDesktopService:
         project_dir: str
     ):
         """Sync project files to the desktop sandbox."""
-        # Create project directory
-        sandbox.filesystem.make_dir(project_dir)
-        
         for filepath, content in files.items():
-            full_path = f"{project_dir}/{filepath}"
-            # Create parent directories
-            parent = "/".join(full_path.split("/")[:-1])
-            if parent:
-                try:
-                    sandbox.filesystem.make_dir(parent)
-                except Exception:
-                    pass  # Directory might already exist
-            
-            # Write file
-            sandbox.filesystem.write(full_path, content)
+            full_path = posixpath.join(project_dir, filepath.replace("\\", "/"))
+            self._write_file(sandbox, full_path, content)
     
     async def _start_vscode(self, sandbox: Any, project_dir: str):
         """Start VS Code (code-server) in the desktop."""
@@ -368,7 +453,7 @@ class E2BDesktopService:
         try:
             # Pause the sandbox
             if session.sandbox:
-                session.sandbox.pause()
+                self._pause_sandbox(session.sandbox)
             session.status = DesktopSessionStatus.SUSPENDED
             logger.info(f"Suspended desktop session {session_id}")
             return True
@@ -392,7 +477,7 @@ class E2BDesktopService:
         try:
             # Resume the sandbox
             if session.sandbox:
-                session.sandbox.resume()
+                await self._resume_sandbox(session)
             session.status = DesktopSessionStatus.READY
             session.last_activity = datetime.now()
             logger.info(f"Resumed desktop session {session_id}")
@@ -477,7 +562,7 @@ class E2BDesktopService:
                 if not file_path:
                     continue
                 try:
-                    content = session.sandbox.filesystem.read(file_path)
+                    content = self._read_file(session.sandbox, file_path)
                     relative_path = file_path.replace(f"{target_dir}/", "")
                     files[relative_path] = content
                 except Exception as e:
@@ -547,7 +632,7 @@ class E2BDesktopService:
             sandbox = session.sandbox
             
             # Check for package.json (Node.js project)
-            has_package = sandbox.filesystem.exists(f"{project_dir}/package.json")
+            has_package = self._path_exists(sandbox, f"{project_dir}/package.json")
             
             if has_package:
                 # Install dependencies if needed
@@ -577,7 +662,7 @@ class E2BDesktopService:
                 }
             
             # Check for Python project
-            has_requirements = sandbox.filesystem.exists(f"{project_dir}/requirements.txt")
+            has_requirements = self._path_exists(sandbox, f"{project_dir}/requirements.txt")
             if has_requirements:
                 sandbox.commands.run(
                     f"cd {project_dir} && pip install -r requirements.txt",
@@ -585,7 +670,7 @@ class E2BDesktopService:
                 )
                 
                 # Try to run main.py or app.py
-                main_file = "main.py" if sandbox.filesystem.exists(f"{project_dir}/main.py") else "app.py"
+                main_file = "main.py" if self._path_exists(sandbox, f"{project_dir}/main.py") else "app.py"
                 sandbox.commands.run(
                     f"cd {project_dir} && python {main_file} &",
                     timeout=10
@@ -599,7 +684,7 @@ class E2BDesktopService:
                 }
             
             # Check for index.html (static site)
-            has_html = sandbox.filesystem.exists(f"{project_dir}/index.html")
+            has_html = self._path_exists(sandbox, f"{project_dir}/index.html")
             if has_html:
                 sandbox.commands.run(
                     f"cd {project_dir} && python -m http.server {port} &",
@@ -696,15 +781,8 @@ class E2BDesktopService:
             return False
         
         try:
-            full_path = f"/home/user/project/{file_path}"
-            # Create parent directory
-            parent = "/".join(full_path.split("/")[:-1])
-            try:
-                session.sandbox.filesystem.make_dir(parent)
-            except Exception:
-                pass
-            
-            session.sandbox.filesystem.write(full_path, content)
+            full_path = posixpath.join("/home/user/project", file_path.replace("\\", "/"))
+            self._write_file(session.sandbox, full_path, content)
             session.last_activity = datetime.now()
             return True
         except Exception as e:
@@ -722,8 +800,8 @@ class E2BDesktopService:
             return None
         
         try:
-            full_path = f"/home/user/project/{file_path}"
-            content = session.sandbox.filesystem.read(full_path)
+            full_path = posixpath.join("/home/user/project", file_path.replace("\\", "/"))
+            content = self._read_file(session.sandbox, full_path)
             session.last_activity = datetime.now()
             return content
         except Exception as e:

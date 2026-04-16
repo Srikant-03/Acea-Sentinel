@@ -2,7 +2,7 @@
 # Cloud-first with local Ollama fallback.
 # This module provides the agent-facing model interface.
 # The class is named UnifiedModelClient to avoid collision with
-# core/HybridModelClient.py (the Gemini API wrapper).
+# core/HybridModelClient.py (the Groq API wrapper).
 # A backward-compatible alias 'HybridModelClient' is exported at module level.
 
 import aiohttp
@@ -136,23 +136,23 @@ class UnifiedModelClient:
     Agent-facing model client.
     
     Wraps the core HybridModelClient (from HybridModelClient.py) for
-    cloud Gemini calls with key rotation, and falls back to local Ollama
-    when all API keys are exhausted.
+    cloud Groq calls with per-agent model routing, and falls back to
+    local Ollama when all API keys are exhausted.
     
     Returns plain str (not ModelResponse) for backward compatibility with
     all agent call sites.
     
-    NOTE: Previously named 'HybridModelClient' which collided with
-    core/HybridModelClient.py. Renamed to UnifiedModelClient for clarity.
-    A module-level alias preserves backward compatibility for all imports.
+    Each agent passes its agent_name at construction so that the core
+    client selects the optimal Groq model from the routing table.
     """
     
-    def __init__(self, key_manager=None):
+    def __init__(self, key_manager=None, agent_name: str = "default"):
         self.ollama = OllamaClient()
         self.use_local = False
         self._ollama_available = None
         self._core_client = None
         self._key_manager = key_manager
+        self.agent_name = agent_name
     
     def _get_core_client(self):
         """Lazily initialize the core HybridModelClient to avoid circular imports."""
@@ -181,8 +181,8 @@ class UnifiedModelClient:
         """
         Generate text using best available model.
         
-        Delegates to core HybridModelClient for Gemini cloud calls,
-        falls back to Ollama on quota exhaustion.
+        Delegates to core HybridModelClient for Groq cloud calls
+        (per-agent model routing), falls back to Ollama on quota exhaustion.
         
         Enhancements:
         - G3/G15: Smart prompt caching (skips repair/debug prompts)
@@ -204,7 +204,8 @@ class UnifiedModelClient:
         
         # --- G3/G15: Check prompt cache ---
         is_cacheable = not any(kw in prompt.lower() for kw in self._NO_CACHE_KEYWORDS)
-        model_name = "gemini-cloud"
+        from app.core.groq_client import get_model_for_agent
+        model_name = get_model_for_agent(self.agent_name)
         
         if is_cacheable:
             try:
@@ -232,11 +233,11 @@ class UnifiedModelClient:
             else:
                 self.use_local = False  # Ollama not available, try cloud again
         
-        # Try core client (cloud Gemini with key rotation)
+        # Try core client (cloud Groq with per-agent model routing)
         core = self._get_core_client()
         if core is not None:
             try:
-                response = await core.generate(prompt, json_mode=json_mode)
+                response = await core.generate(prompt, json_mode=json_mode, agent_name=self.agent_name)
                 # Core returns ModelResponse; extract the text output
                 result = response.output if hasattr(response, 'output') else str(response)
                 self._post_generate(result, prompt, model_name, is_cacheable, metrics, start_ts)
@@ -273,7 +274,7 @@ class UnifiedModelClient:
         
         raise Exception(
             "All cloud API keys exhausted and Ollama not available. "
-            "Either add more Gemini API keys to .env or start Ollama: ollama serve"
+            "Either add more Groq API keys to .env or start Ollama: ollama serve"
         )
     
     def _post_generate(self, result, prompt, model_name, is_cacheable, metrics, start_ts):

@@ -64,7 +64,7 @@ export function useWarRoomActions({
         if (!projectId) return
         setExecutionStatus('running')
         setIsLoadingPreview(true)
-        setLoadingStage('Creating sandbox (this takes 2-3 seconds)...')
+        setLoadingStage('Creating sandbox & starting dev server (takes 45-60 seconds)...')
         setShowPreview(true)
         addLog('SYSTEM', '🚀 Creating E2B cloud sandbox...', 'info')
 
@@ -132,6 +132,7 @@ export function useWarRoomActions({
                 setPreviewUrl(null)
                 setVscodeUrl(null)
                 setSandboxId(null)
+                setActiveTab('codebase')
                 addLog('SYSTEM', '⏹️ Studio Mode stopped', 'warning')
             } catch (e) {
                 addLog('SYSTEM', 'Failed to stop execution', 'error')
@@ -160,7 +161,6 @@ export function useWarRoomActions({
 
     const handleDownload = async () => {
         if (!projectId) return
-        const API_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000"
         window.open(`${API_URL}/api/projects/${projectId}/download`, '_blank')
         addLog('SYSTEM', 'Download started', 'success')
     }

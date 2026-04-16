@@ -15,7 +15,7 @@
 - **🌐 Browser Validator** - Playwright-based visual regression testing
 - **🔍 Diagnostician Agent** - Root-cause analysis for self-healing loop
 - **🔄 Self-Healing Loop** - Automatically fixes errors (max 3 iterations, strategy-governed)
-- **☁️ + 🏠 Hybrid AI** - Gemini API with exponential backoff + Ollama local fallback
+- **☁️ + 🏠 Hybrid AI** - Groq API (multi-model routing) with Ollama local fallback
 - **🔒 SandboxGuard** - Command allowlisting, path jailing, and audit trail
 - **📦 Artifact Reports** - Auto-generated JSON/Markdown reports with Git diffs
 
@@ -64,15 +64,25 @@ npm install
 Create `backend/.env` file:
 
 ```env
-# Gemini API Keys (get from https://aistudio.google.com/apikey)
-GEMINI_API_KEYS="your_api_key_1,your_api_key_2"
+# Groq API Keys (get from https://console.groq.com/keys)
+GROQ_API_KEYS="your_groq_key_1,your_groq_key_2"
 
 # Database
 DATABASE_URL=sqlite:///./acea.db
 
-# Security
-JWT_SECRET="your-secret-key-here"
-ACCESS_TOKEN_EXPIRE_MINUTES=30
+# Auth.js shared secret (must match frontend AUTH_SECRET)
+AUTH_SECRET="your-shared-auth-secret"
+AUTH_URL="http://localhost:3000"
+ENV=dev
+```
+
+Create `frontend/.env.local` file:
+
+```env
+NEXT_PUBLIC_BACKEND_URL="http://localhost:8000"
+BACKEND_URL="http://localhost:8000"
+AUTH_SECRET="your-shared-auth-secret"
+AUTH_URL="http://localhost:3000"
 ```
 
 ### 5. (Optional) Local Model Setup with Ollama
@@ -143,7 +153,8 @@ Frontend will be available at: `http://localhost:3000`
 │                                                                 │
 │   ┌─────────────────────────────────────────────────────────┐  │
 │   │                 Hybrid Model Client                      │  │
-│   │   Gemini API (Primary) ──▶ Ollama Local (Fallback)      │  │
+│   │   Groq API (Primary) ──▶ Ollama Local (Fallback)        │  │
+│   │   Per-Agent Model Routing (6 Tiers)                      │  │
 │   └─────────────────────────────────────────────────────────┘  │
 │                                                                 │
 └─────────────────────────────────────────────────────────────────┘
@@ -167,7 +178,8 @@ ACEA/
 │   │   │   └── state.py          # AgentState dataclass
 │   │   ├── core/
 │   │   │   ├── orchestrator.py    # LangGraph state machine
-│   │   │   ├── HybridModelClient.py # Gemini + Ollama with retry
+│   │   │   ├── HybridModelClient.py # Groq + Ollama with retry
+│   │   │   ├── groq_client.py     # Per-agent Groq model routing
 │   │   │   ├── sandbox_guard.py  # Security policy enforcement
 │   │   │   ├── strategy_engine.py # Self-healing governance
 │   │   │   ├── checkpoint_manager.py # State persistence
@@ -192,21 +204,28 @@ ACEA/
 
 ## 🔧 Configuration Options
 
-### API Key Rotation
+### API Key Configuration
 
-Add multiple API keys for automatic rotation on rate limits:
+Add multiple Groq API keys for automatic rotation on rate limits:
 
 ```env
-GEMINI_API_KEYS="key1,key2,key3,key4,key5"
+GROQ_API_KEYS="key1,key2"
 ```
 
-### Local Model Options
+### Groq Model Routing
 
-| Model | VRAM | Quality | Command |
-|-------|------|---------|---------|
-| qwen2.5-coder:14b | 10GB | ⭐⭐⭐⭐⭐ | `ollama pull qwen2.5-coder:14b` |
-| qwen2.5-coder:7b | 6GB | ⭐⭐⭐⭐ | `ollama pull qwen2.5-coder:7b` |
-| codellama:13b | 8GB | ⭐⭐⭐ | `ollama pull codellama:13b` |
+Each agent is routed to the optimal Groq-hosted model:
+
+| Agent | Model | Tier |
+|-------|-------|------|
+| Virtuoso (Generator) | `moonshotai/kimi-k2-instruct-0905` | Heavy Code Gen |
+| Virtuoso (Repairer) | `openai/gpt-oss-120b` | Reasoning |
+| Diagnostician | `openai/gpt-oss-120b` | Reasoning |
+| Planner | `openai/gpt-oss-120b` | Reasoning |
+| Sentinel / Testing / Watcher | `qwen/qwen3-32b` | Code-Aware |
+| Browser Validator | `meta-llama/llama-4-scout-17b-16e-instruct` | Vision |
+| Architect / Advisor / Documenter | `llama-3.3-70b-versatile` | General |
+| Oracle | `llama-3.1-8b-instant` | Ultra-Light |
 
 ## 🛠️ Tech Stack
 
@@ -214,8 +233,8 @@ GEMINI_API_KEYS="key1,key2,key3,key4,key5"
 - Python 3.12
 - FastAPI
 - LangGraph
-- Google Generative AI SDK
-- Ollama (Local Models)
+- Groq API (langchain-groq)
+- Ollama (Local Fallback)
 - Socket.IO
 
 **Frontend:**

@@ -49,7 +49,7 @@ class PlannerAgent:
         from app.core.local_model import HybridModelClient
         
         try:
-            client = HybridModelClient()
+            client = HybridModelClient(agent_name="planner")
             
             # Build planning prompt
             prompt = self._build_planning_prompt(objective, context)
@@ -116,7 +116,7 @@ class PlannerAgent:
                 prompt=prompt,
                 response=response, # Use full response including signature
                 token_usage=len(response) // 4,
-                model_used="gemini-2.0-flash-exp"
+                model_used="openai/gpt-oss-120b"
             )
             
             logger.info(f"Plan created: {len(steps)} steps")

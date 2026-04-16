@@ -113,14 +113,14 @@ class VirtuosoGenerator:
     async def batch_generate_files(self, file_list: list, context: str, existing_files: dict = None) -> dict:
         """
         Generate ALL files in ONE API call using hybrid client.
-        Falls back to Ollama if Gemini quota exhausted.
+        Falls back to Ollama if Groq quota exhausted.
         Stack-agnostic: rules injected from StackProfile.
         """
         from app.core.local_model import HybridModelClient
         from app.core.socket_manager import SocketManager
         from app.core.stack_profiles import detect_stack
 
-        client = HybridModelClient()
+        client = HybridModelClient(agent_name="virtuoso_generator")
         sm = SocketManager()
 
         # Detect stack profile from context for rule injection
@@ -235,7 +235,7 @@ Please return the SAME content but as VALID JSON. Rules:
                             context_used=sig_data.get("context_used", []) if isinstance(sig_data, dict) else [],
                             predicted_outcome=sig_data.get("predicted_outcome", "") if isinstance(sig_data, dict) else "",
                             token_usage=len(response) // 4,
-                            model_used="gemini-2.0-flash-exp"
+                            model_used="moonshotai/kimi-k2-instruct-0905"
                         )
 
                     # VALIDATION: Check content of generated .json files
@@ -291,7 +291,7 @@ Please return the SAME content but as VALID JSON. Rules:
         from app.core.local_model import HybridModelClient
         from app.core.socket_manager import SocketManager
 
-        client = HybridModelClient()
+        client = HybridModelClient(agent_name="virtuoso_generator")
         sm = SocketManager()
 
         files = existing_files.copy() if existing_files else {}

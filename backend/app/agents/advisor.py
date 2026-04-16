@@ -73,7 +73,7 @@ class AdvisorAgent:
         # Step 2: Try LLM enhancement for richer recommendations (non-blocking)
         try:
             from app.core.local_model import HybridModelClient
-            client = HybridModelClient()
+            client = HybridModelClient(agent_name="advisor")
             
             prompt = f"""You are a deployment advisor. Given this project analysis, provide deployment recommendations.
 

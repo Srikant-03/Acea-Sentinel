@@ -32,7 +32,6 @@ async def create_preview_session(project_id: str, request: PreviewRequest = None
     session = await proxy_service.create_preview_session(
         project_id=project_id,
         sandbox_url=sandbox_info.get("preview_url", ""),
-        sandbox_port=3000,
         timeout_minutes=timeout
     )
     

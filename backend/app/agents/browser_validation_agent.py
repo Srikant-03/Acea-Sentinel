@@ -884,7 +884,7 @@ class BrowserValidationAgent:
             page_content = await page.evaluate("() => document.body.innerText.slice(0, 2000)")
 
             from app.core.local_model import HybridModelClient
-            client = HybridModelClient()
+            client = HybridModelClient(agent_name="browser_validator")
 
             plan_prompt = f"""Identify up to 3 testable user actions for this web app.
 GOAL: {original_prompt[:500]}
@@ -1017,7 +1017,7 @@ await page.wait_for_timeout(500)
             content = await page.evaluate("document.body.innerText")
             content = content[:4000]
             from app.core.local_model import HybridModelClient
-            client = HybridModelClient()
+            client = HybridModelClient(agent_name="browser_validator")
             llm_prompt = f"""ANALYZE WEB PAGE ALIGNMENT.
 ORIGINAL GOAL: {original_prompt}
 CURRENT PAGE CONTENT: {content}

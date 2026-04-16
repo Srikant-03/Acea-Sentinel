@@ -211,7 +211,7 @@ class TestingAgent:
         """
         from app.core.local_model import HybridModelClient
         
-        client = HybridModelClient()
+        client = HybridModelClient(agent_name="testing_agent")
         test_files = {}
         
         # Identify testable files (exclude configs, tests, node_modules)

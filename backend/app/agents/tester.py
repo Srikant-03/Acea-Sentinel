@@ -26,7 +26,7 @@ class TesterAgent:
         from app.core.local_model import HybridModelClient
         from app.core.socket_manager import SocketManager
         
-        client = HybridModelClient()
+        client = HybridModelClient(agent_name="testing_agent")
         sm = SocketManager()
         
         await sm.emit("agent_log", {"agent_name": "TESTER", "message": "Analyzing execution logs..."})

@@ -1,8 +1,8 @@
 # Authentication endpoints — Multi-User
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
-from app.core.auth import create_access_token
+from app.core.auth import require_auth
 
 router = APIRouter()
 
@@ -39,28 +39,21 @@ async def register(request: RegisterRequest):
 @router.post("/auth/token")
 async def login(request: LoginRequest):
     """
-    Authenticate with username/password and receive a JWT access token.
+    Authenticate username/password for Auth.js credentials provider.
+    Returns user profile only (session cookie is handled by Next.js/Auth.js).
     """
     from app.core.user_store import get_user_store
-    from app.core.config import settings
-    
+
     store = get_user_store()
     user = store.authenticate(request.username, request.password)
-    
+
     if user is None:
         raise HTTPException(status_code=401, detail="Invalid username or password")
-    
-    token = create_access_token(data={
-        "sub": user["username"],
-        "user_id": user["id"],
-        "role": user["role"]
-    })
-    
+
     return {
-        "access_token": token,
-        "token_type": "bearer",
-        "expires_in": settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        "status": "authenticated",
         "user": {
+            "id": user["id"],
             "username": user["username"],
             "role": user["role"]
         }
@@ -68,15 +61,8 @@ async def login(request: LoginRequest):
 
 
 @router.get("/auth/me")
-async def get_me():
+async def get_me(current_user=Depends(require_auth)):
     """
-    Get current user info. Protected by auth middleware at router level.
-    NOTE: This is a convenience endpoint — the JWT already contains user info.
+    Return decoded Auth.js JWT payload for the current session.
     """
-    # This endpoint needs the token to be passed; it's called from frontend
-    # to validate that a stored token is still valid.
-    from fastapi import Depends
-    from app.core.auth import get_current_user
-    
-    # We can't add Depends here retroactively, so we handle it inline:
-    return {"status": "ok", "message": "Use the JWT payload for user info"}
+    return {"status": "ok", "user": current_user}

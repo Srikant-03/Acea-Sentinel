@@ -77,7 +77,7 @@ class SmartOrchestrator:
         from app.core.local_model import HybridModelClient
         from app.core.stack_profiles import detect_stack
         
-        client = HybridModelClient()
+        client = HybridModelClient(agent_name="architect")
         
         # Detect stack profile for rule injection
         profile = detect_stack(prompt, tech_stack or "auto")
@@ -268,7 +268,7 @@ python main.py   # For Python
         from app.core.local_model import HybridModelClient
         from app.core.filesystem import update_file_content
         
-        client = HybridModelClient()
+        client = HybridModelClient(agent_name="architect")
         
         prompt = f"""
 You are a code editor. Modify this file according to the instruction.

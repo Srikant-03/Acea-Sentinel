@@ -1,79 +1,41 @@
 """
-ACEA Sentinel — JWT Authentication Module
+ACEA Sentinel — Auth.js JWT validation for FastAPI.
 
-Provides:
-  - create_access_token()  : Mint a signed JWT
-  - require_auth           : FastAPI Depends() guard for protected routes
-  - get_current_user       : Extract user payload from a valid token
-
-Usage in endpoints:
-    from app.core.auth import require_auth
-    
-    @router.get("/protected", dependencies=[Depends(require_auth)])
-    async def protected_route(): ...
+This module validates the encrypted Auth.js session JWT emitted by Next.js.
+Both frontend and backend must share `AUTH_SECRET`.
 """
 
-from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+import os
+from typing import Any, Dict, Annotated
 
-import jwt
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import Depends
+from fastapi_nextauth_jwt import NextAuthJWT
 
-from app.core.config import settings
+# Reads AUTH_SECRET / AUTH_URL from environment.
+# CSRF protection is enabled for production only.
+_env = os.getenv("ENV", os.getenv("ENVIRONMENT", "development")).lower()
+_auth_secret = os.getenv("AUTH_SECRET") or os.getenv("JWT_SECRET")
+if not os.getenv("AUTH_URL"):
+    os.environ["AUTH_URL"] = os.getenv("FRONTEND_URL", "http://localhost:3000")
 
-# ---------- scheme ----------
-_bearer_scheme = HTTPBearer(auto_error=True)
+if not _auth_secret:
+    if _env in {"prod", "production"}:
+        raise RuntimeError("AUTH_SECRET must be set in production.")
+    # Dev fallback keeps local startup working until env is configured.
+    _auth_secret = "dev-auth-secret-change-me"
 
-
-# ---------- token creation ----------
-def create_access_token(
-    data: Dict[str, Any],
-    expires_delta: Optional[timedelta] = None,
-) -> str:
-    """Create a signed JWT access token."""
-    to_encode = data.copy()
-    expire = datetime.now(timezone.utc) + (
-        expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    )
-    to_encode.update({"exp": expire, "iat": datetime.now(timezone.utc)})
-    return jwt.encode(to_encode, settings.jwt_secret_key, algorithm=settings.JWT_ALGORITHM)
+_nextauth_jwt = NextAuthJWT(
+    secret=_auth_secret,
+    csrf_prevention_enabled=_env in {"prod", "production"},
+)
 
 
-# ---------- token verification ----------
-def _decode_token(token: str) -> Dict[str, Any]:
-    """Decode and validate a JWT. Raises HTTPException on failure."""
-    try:
-        payload = jwt.decode(
-            token,
-            settings.jwt_secret_key,
-            algorithms=[settings.JWT_ALGORITHM],
-        )
-        return payload
-    except jwt.ExpiredSignatureError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token has expired",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    except jwt.InvalidTokenError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid authentication token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-
-# ---------- FastAPI dependencies ----------
 async def get_current_user(
-    credentials: HTTPAuthorizationCredentials = Depends(_bearer_scheme),
+    payload: Annotated[Dict[str, Any], Depends(_nextauth_jwt)],
 ) -> Dict[str, Any]:
-    """
-    FastAPI dependency that extracts and validates the Bearer token.
-    Returns the decoded JWT payload (contains 'sub', 'role', etc.).
-    """
-    return _decode_token(credentials.credentials)
+    """Validate Auth.js session cookie and return decoded payload."""
+    return payload
 
 
-# Alias for use as:  dependencies=[Depends(require_auth)]
+# Alias for use as: dependencies=[Depends(require_auth)]
 require_auth = get_current_user

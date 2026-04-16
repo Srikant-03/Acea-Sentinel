@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 import { socket } from "@/lib/socket"
-import { authFetch, getToken } from "@/lib/auth"
+import { authFetch } from "@/lib/auth"
 import type { AgentState } from "@/lib/events"
 import type {
     AgentLog,
@@ -156,9 +156,6 @@ export function useWarRoomSocket(): UseWarRoomSocketReturn {
             [agent]: [...(prev[agent] || []).slice(-19), message]
         }))
     }
-
-    // Backend URL
-    const API_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000"
 
     const fetchProjectFiles = async (id: string) => {
         try {

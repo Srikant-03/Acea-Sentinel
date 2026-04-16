@@ -1,18 +1,40 @@
 # ACEA Sentinel - Production Configuration
 
 import os
-import secrets
 import tempfile
-from pydantic_settings import BaseSettings
-from typing import Optional, List
 from pathlib import Path
 
-# Ephemeral dev-only secret — regenerated each process start.
-# Production MUST use JWT_SECRET env var instead.
-_DEV_JWT_SECRET = secrets.token_hex(32)
+from pydantic_settings import BaseSettings
+from pydantic_settings import SettingsConfigDict
+from typing import List
+from dotenv import dotenv_values
 
+ENV_FILE = Path(__file__).parent.parent.parent / ".env"
+ENV_FILE_VALUES = dotenv_values(ENV_FILE)
+
+
+def _env_or_default(name: str, default: str) -> str:
+    """
+    Prefer real environment variables, then backend/.env, and only then
+    fall back to local development defaults.
+    """
+    value = os.getenv(name)
+    if value not in (None, ""):
+        return value
+
+    env_file_value = ENV_FILE_VALUES.get(name)
+    if env_file_value not in (None, ""):
+        return str(env_file_value)
+
+    return default
 
 class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=str(ENV_FILE),
+        case_sensitive=True,
+        extra="ignore",
+    )
+
     PROJECT_NAME: str = "ACEA Sentinel"
     VERSION: str = "3.0.0"
     API_V1_STR: str = "/api/v1"
@@ -23,10 +45,13 @@ class Settings(BaseSettings):
     # Railway injects PORT; local default is 8000
     PORT: int = 8000
     # Frontend URL for CORS (e.g. https://your-app.vercel.app)
-    FRONTEND_URL: str = ""
+    FRONTEND_URL: str = _env_or_default("FRONTEND_URL", "http://localhost:3000")
     
-    # Gemini API
+    # Gemini API (legacy — kept for backward compat; no longer used for LLM calls)
     GEMINI_API_KEYS: str = ""  # Comma separated
+    
+    # Groq API (primary LLM provider — all agents route through Groq)
+    GROQ_API_KEYS: str = ""  # Comma separated
     
     # CodeSandbox API (deprecated - using Daytona now)
     CODESANDBOX_API_KEY: str = ""
@@ -47,41 +72,24 @@ class Settings(BaseSettings):
         return [k.strip() for k in self.GEMINI_API_KEYS.split(",") if k.strip()]
     
     @property
+    def groq_api_keys_list(self) -> List[str]:
+        return [k.strip() for k in self.GROQ_API_KEYS.split(",") if k.strip()]
+    
+    @property
     def is_production(self) -> bool:
         return self.ENVIRONMENT.lower() == "production"
     
-    # Database — SQLite locally, PostgreSQL on Railway
-    # Railway: set DATABASE_URL=postgresql://user:pass@host/db
-    DATABASE_URL: str = "sqlite:///./acea.db"
+    # MongoDB Atlas / local MongoDB connection
+    MONGODB_URI: str = _env_or_default("MONGODB_URI", "mongodb://localhost:27017")
+    MONGODB_DB_NAME: str = _env_or_default("MONGODB_DB_NAME", "acea_db")
     
     # Redis — localhost for dev, Upstash/Railway Redis for production
-    REDIS_URL: str = "redis://localhost:6379"
+    REDIS_URL: str = _env_or_default("REDIS_URL", "redis://localhost:6379")
     USE_REDIS_PERSISTENCE: bool = False
     
-    # Security — MUST be set via environment variable in production.
-    # In development, a random ephemeral secret is generated per process.
-    JWT_SECRET: str = ""
-    JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
-    
-    @property
-    def jwt_secret_key(self) -> str:
-        """
-        Returns the active JWT signing key.
-        
-        Production: requires JWT_SECRET env var — refuses to start without it.
-        Development: falls back to a per-process random secret (sessions
-                     won't survive restarts, which is acceptable for dev).
-        """
-        if self.JWT_SECRET:
-            return self.JWT_SECRET
-        if self.is_production:
-            raise RuntimeError(
-                "JWT_SECRET environment variable is required in production. "
-                "Generate one with: python -c \"import secrets; print(secrets.token_hex(32))\""
-            )
-        # Dev-only: ephemeral random secret (generated once at import time)
-        return _DEV_JWT_SECRET
+    # Auth.js / fastapi-nextauth-jwt shared secret and canonical frontend URL.
+    AUTH_SECRET: str = ""
+    AUTH_URL: str = _env_or_default("AUTH_URL", "http://localhost:3000")
     
     # ========== PHASE 3: PRODUCTION CONFIG ==========
     
@@ -105,9 +113,4 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     LOG_FILE: str = "acea_studio.log"
     
-    class Config:
-        env_file = str(Path(__file__).parent.parent.parent / ".env")
-        case_sensitive = True
-
-
 settings = Settings()

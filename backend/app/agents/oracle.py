@@ -11,7 +11,7 @@ class OracleAgent:
         Generates test code using Gemini via HybridModelClient.
         """
         from app.core.local_model import HybridModelClient
-        client = HybridModelClient()
+        client = HybridModelClient(agent_name="oracle")
         
         prompt = f"Generate {language} unit tests for this code using pytest/vitest. Return ONLY code, no markdown blocks:\n{code}"
         try:

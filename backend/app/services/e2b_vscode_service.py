@@ -30,6 +30,20 @@ class E2BVSCodeService:
             logger.info(f"E2BVSCodeService: API key configured, timeout={E2B_TIMEOUT_SECONDS}s")
         else:
             logger.warning("E2BVSCodeService: No E2B_API_KEY found in environment!")
+
+    def _refresh_sandbox_timeout(self, sandbox: Sandbox) -> None:
+        """
+        Reset sandbox expiry from the current moment.
+        This keeps the timeout pinned to 10 minutes after the latest user activity.
+        """
+        setter = getattr(sandbox, "set_timeout", None)
+        if not callable(setter):
+            return
+
+        try:
+            setter(E2B_TIMEOUT_SECONDS)
+        except Exception as exc:
+            logger.warning(f"Failed to refresh sandbox timeout: {exc}")
     
     def _detect_project_config(self, blueprint: dict, files: Dict[str, str]) -> Dict[str, Any]:
         """Detect project type and return install/run commands with hot-reload."""
@@ -554,6 +568,7 @@ Open the terminal with **Ctrl+`** (backtick) and run:
             log("🚀 Creating E2B sandbox...")
             try:
                 sandbox = Sandbox.create(api_key=E2B_API_KEY, timeout=E2B_TIMEOUT_SECONDS)
+                self._refresh_sandbox_timeout(sandbox)
                 sandbox_id = sandbox.sandbox_id
                 log(f"✅ Sandbox ready: {sandbox_id[:8]}...")
             except Exception as e:
@@ -838,6 +853,8 @@ Open the terminal with **Ctrl+`** (backtick) and run:
             info = self.sandbox_info.get(project_id, {})
             work_dir = info.get("config", {}).get("work_dir", "/home/user/project")
             full_path = f"{work_dir}/{filepath}"
+
+            self._refresh_sandbox_timeout(sandbox)
             
             # Ensure parent directory exists
             parent_dir = str(Path(full_path).parent)

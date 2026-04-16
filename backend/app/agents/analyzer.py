@@ -42,12 +42,10 @@ class AnalyzerAgent:
             Analysis dict with structure, dependencies, recommendations
         """
         from app.core.HybridModelClient import HybridModelClient
-        from app.core.key_manager import get_shared_key_manager
         
-        # Use shared key pool — exhausted keys are tracked globally across all agents
+        # Use Groq-backed HybridModelClient for analysis
         try:
-            key_manager = get_shared_key_manager()
-            client = HybridModelClient(key_manager)
+            client = HybridModelClient()
         except Exception as e:
             logger.warning(f"Failed to initialize AI client: {e}")
             client = None
@@ -102,7 +100,9 @@ Return JSON:
 """
             
             try:
-                response = await client.generate(analysis_prompt, json_mode=True)
+                model_response = await client.generate(analysis_prompt, json_mode=True, agent_name="analyzer")
+                # Core client returns ModelResponse; extract text
+                response = model_response.output if hasattr(model_response, 'output') else str(model_response)
                 # Clean up response
                 cleaned_response = response.replace("```json", "").replace("```", "").strip()
                 gemini_analysis = json.loads(cleaned_response, strict=False)

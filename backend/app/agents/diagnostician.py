@@ -101,7 +101,7 @@ class DiagnosticianAgent:
         """
         from app.core.local_model import HybridModelClient
         
-        client = HybridModelClient()
+        client = HybridModelClient(agent_name="diagnostician")
         
         # Build diagnostic prompt
         prompt = self._build_diagnostic_prompt(

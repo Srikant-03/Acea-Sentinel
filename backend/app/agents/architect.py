@@ -19,7 +19,7 @@ class ArchitectAgent:
     async def design_system(self, user_prompt: str, tech_stack: str = "Auto-detect") -> dict:
         """
         Analyzes the user prompt and generates a MINIMAL, production-ready system architecture.
-        Uses Hybrid client: Gemini API → Ollama fallback.
+        Uses Hybrid client: Groq API → Ollama fallback.
         
         Stack-agnostic: rules and examples are injected from StackProfiles.
         """
@@ -30,7 +30,7 @@ class ArchitectAgent:
         from app.core.input_sanitizer import wrap_user_input, sanitize_user_prompt
         from app.core.schema_validator import validate_blueprint, safe_parse_json
 
-        client = HybridModelClient()
+        client = HybridModelClient(agent_name="architect")
         sm = SocketManager()
 
         # Initialize Redis (optional, non-blocking)
@@ -213,7 +213,7 @@ THOUGHT_SIGNATURE:
                     prompt=system_prompt,
                     response=response,
                     token_usage=len(response) // 4,
-                    model_used="gemini-2.0-flash-exp"
+                    model_used="llama-3.3-70b-versatile"
                 )
 
                 result["thought_signature"] = signature.to_dict()
