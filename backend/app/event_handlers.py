@@ -429,3 +429,206 @@ async def send_to_fix(sid, data):
     except Exception as e:
         logger.error(f"Send-to-fix error for {project_id}", exc_info=True)
         await sio.emit('mission_error', {'detail': _sanitize_error(e)}, room=sid)
+
+
+@sio.event
+async def clone_and_improve(sid, data):
+    """
+    Autonomous Repo Mode: clone any GitHub repo → analyze → improve → open PR.
+    
+    Data: {
+        'repo_url': 'https://github.com/user/repo.git',
+        'objective': 'Add dark mode support and improve accessibility',
+        'branch': 'main'  (optional)
+    }
+    """
+    repo_url = data.get('repo_url', '').strip()
+    objective = data.get('objective', '').strip()
+    branch = data.get('branch')
+
+    if not repo_url or not objective:
+        await sio.emit('mission_error', {
+            'detail': 'repo_url and objective are required'
+        }, room=sid)
+        return
+
+    project_id = f"repo_{int(datetime.now().timestamp())}"
+    await sio.emit('mission_accepted', {'project_id': project_id}, room=sid)
+    await sio.emit('agent_log', {
+        'agent_name': 'SYSTEM',
+        'message': f'🔬 Autonomous Repo Mode: {repo_url}'
+    }, room=sid)
+
+    try:
+        # --- Step 1: Clone ---
+        await sio.emit('agent_log', {
+            'agent_name': 'GIT',
+            'message': f'Cloning {repo_url}...'
+        }, room=sid)
+        await sio.emit('agent_status', {
+            'agent_name': 'GIT', 'status': 'working'
+        }, room=sid)
+
+        from app.core.git_adapter import get_git_adapter
+        git = get_git_adapter()
+        success, msg, repo_path = git.clone_repository(project_id, repo_url, branch)
+
+        if not success:
+            await sio.emit('agent_log', {
+                'agent_name': 'GIT',
+                'message': f'❌ Clone failed: {msg}'
+            }, room=sid)
+            await sio.emit('mission_error', {'detail': msg}, room=sid)
+            return
+
+        await sio.emit('agent_log', {
+            'agent_name': 'GIT',
+            'message': f'✅ Cloned to {repo_path}'
+        }, room=sid)
+
+        # Create feature branch
+        ok, branch_msg = git.create_feature_branch(project_id)
+        if ok:
+            await sio.emit('agent_log', {
+                'agent_name': 'GIT',
+                'message': f'🌿 {branch_msg}'
+            }, room=sid)
+
+        # --- Step 2: Analyze ---
+        await sio.emit('agent_log', {
+            'agent_name': 'ANALYZER',
+            'message': 'Analyzing repository structure...'
+        }, room=sid)
+        await sio.emit('agent_status', {
+            'agent_name': 'ANALYZER', 'status': 'working'
+        }, room=sid)
+
+        repo_analysis = git.analyze_repository(project_id)
+
+        # Read files into file_system dict
+        from pathlib import Path
+        file_system = {}
+        repo_dir = Path(repo_path)
+        for f in repo_dir.rglob("*"):
+            if f.is_file() and not git._should_ignore(f):
+                rel = str(f.relative_to(repo_dir)).replace("\\", "/")
+                try:
+                    file_system[rel] = f.read_text(encoding='utf-8', errors='replace')
+                except Exception:
+                    pass
+
+        await sio.emit('agent_log', {
+            'agent_name': 'ANALYZER',
+            'message': f'📊 {repo_analysis.get("total_files", 0)} files, '
+                       f'{repo_analysis.get("total_lines", 0)} lines, '
+                       f'languages: {list(repo_analysis.get("primary_languages", {}).keys())}'
+        }, room=sid)
+        await sio.emit('agent_status', {
+            'agent_name': 'ANALYZER', 'status': 'success'
+        }, room=sid)
+
+        # --- Step 3: Plan ---
+        await sio.emit('agent_log', {
+            'agent_name': 'PLANNER',
+            'message': 'Creating improvement plan...'
+        }, room=sid)
+        await sio.emit('agent_status', {
+            'agent_name': 'PLANNER', 'status': 'working'
+        }, room=sid)
+
+        from app.agents.planner import get_planner_agent
+        planner = get_planner_agent()
+        context = {
+            "repo_analysis": repo_analysis,
+            "tech_stack": ", ".join(repo_analysis.get("primary_languages", {}).keys()),
+            "file_system": file_system
+        }
+        plan, signature = await planner.create_plan(objective, context)
+
+        await sio.emit('agent_log', {
+            'agent_name': 'PLANNER',
+            'message': f'✅ Plan: {len(plan.steps)} steps, ~{plan.estimated_duration_minutes}min'
+        }, room=sid)
+        await sio.emit('agent_status', {
+            'agent_name': 'PLANNER', 'status': 'success'
+        }, room=sid)
+        await sio.emit('plan_generated', {
+            'plan': plan.to_dict(),
+            'steps': len(plan.steps),
+            'estimated_duration': plan.estimated_duration_minutes
+        }, room=sid)
+
+        # --- Step 4: Run full pipeline ---
+        await sio.emit('agent_log', {
+            'agent_name': 'SYSTEM',
+            'message': '🚀 Executing improvement pipeline...'
+        }, room=sid)
+
+        from app.core.orchestrator import graph
+
+        # Detect tech stack from analysis
+        languages = list(repo_analysis.get("primary_languages", {}).keys())
+        tech_stack = languages[0] if languages else "Auto-detect"
+
+        initial_state = {
+            "messages": [],
+            "project_id": project_id,
+            "agent_id": project_id,
+            "run_id": sid,
+            "user_prompt": f"{objective}\n\nRepository: {repo_url}\n"
+                          f"Current files and structure are provided.",
+            "tech_stack": tech_stack,
+            "iteration_count": 0,
+            "max_iterations": 3,
+            "current_status": "planning",
+            "file_system": file_system,
+            "errors": [],
+            "retry_count": 0,
+            "blueprint": {
+                "project_name": repo_url.split("/")[-1].replace(".git", ""),
+                "tech_stack": tech_stack,
+                "projectType": "fullstack",
+                "objective": objective,
+                "repo_analysis": repo_analysis,
+            },
+            "repo_path": repo_path,
+            "repo_url": repo_url,
+            "execution_plan": plan,
+        }
+
+        config = {"configurable": {"thread_id": project_id}}
+        await _stream_graph_events(sid, graph, initial_state, config, project_id)
+
+        # --- Step 5: Commit improvements ---
+        await sio.emit('agent_log', {
+            'agent_name': 'GIT',
+            'message': 'Committing improvements...'
+        }, room=sid)
+
+        ok, commit_msg, sha = git.commit_changes(
+            project_id,
+            f"feat: {objective[:50]} (ACEA autonomous)"
+        )
+        if ok and sha:
+            await sio.emit('agent_log', {
+                'agent_name': 'GIT',
+                'message': f'✅ Committed: {sha} — {commit_msg}'
+            }, room=sid)
+
+        # Generate diff for artifact
+        diff = git.get_diff(project_id)
+        if diff:
+            await sio.emit('agent_log', {
+                'agent_name': 'GIT',
+                'message': f'📝 Diff ready ({len(diff)} chars). '
+                           'Use `git push` to open a PR.'
+            }, room=sid)
+
+        await sio.emit('mission_complete', {
+            'project_id': project_id,
+            'mode': 'autonomous_repo'
+        }, room=sid)
+
+    except Exception as e:
+        logger.error(f"Clone-and-improve error for {repo_url}", exc_info=True)
+        await sio.emit('mission_error', {'detail': _sanitize_error(e)}, room=sid)

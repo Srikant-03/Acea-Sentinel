@@ -929,7 +929,28 @@ async def sentinel_node(state: AgentState):
     })
     
     files = state.file_system
-    report = await sentinel_agent.batch_audit(files)
+    
+    # Incremental: on fix iterations, only audit changed files (not entire codebase)
+    changed = getattr(state, "changed_files", None)
+    is_fix_iteration = state.iteration_count > 0 and changed
+    
+    if is_fix_iteration and files:
+        # Slice to only changed files + config files
+        incremental_files = {p: c for p, c in files.items() if p in changed}
+        # Always include config files for context
+        config_names = {"package.json", "tsconfig.json", ".env", "requirements.txt"}
+        for p, c in files.items():
+            import os
+            if os.path.basename(p) in config_names:
+                incremental_files[p] = c
+        
+        await sm.emit("agent_log", {
+            "agent_name": "SENTINEL",
+            "message": f"⚡ Incremental scan: {len(incremental_files)}/{len(files)} files (only changed)"
+        })
+        report = await sentinel_agent.batch_audit(incremental_files)
+    else:
+        report = await sentinel_agent.batch_audit(files)
     
     # Convert vulnerabilities to Issue objects
     if "vulnerabilities" in report:
