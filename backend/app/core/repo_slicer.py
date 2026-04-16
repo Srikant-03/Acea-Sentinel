@@ -96,10 +96,12 @@ class RepoSlicer:
         if focus_files:
             anchor_files.update(f for f in focus_files if f in all_files)
         
+        imports_set = set()
         for anchor in list(anchor_files):
             if anchor in all_files:
                 imports = self._extract_imports(all_files[anchor], anchor, set(all_files.keys()))
-                relevant.update(imports)
+                imports_set.update(imports)
+        relevant.update(imports_set)
         
         # 5. Proximity: add files in same directories as anchors
         anchor_dirs = {str(Path(p).parent) for p in anchor_files}
@@ -128,8 +130,10 @@ class RepoSlicer:
                     priority.append((1, p))
                 elif Path(p).name in self.ALWAYS_INCLUDE:
                     priority.append((2, p))
-                else:
+                elif p in imports_set:
                     priority.append((3, p))
+                else:
+                    priority.append((4, p))
             priority.sort(key=lambda x: x[0])
             relevant = {p for _, p in priority[:self.MAX_FILES]}
         
