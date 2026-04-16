@@ -1,5 +1,6 @@
 # backend/tests/test_planning_models.py
 import pytest
+import os
 import json
 from dataclasses import asdict
 from app.agents.state import AgentState, ExecutionPlan, PlanStep, StepAction, RiskLevel

@@ -1,5 +1,6 @@
 # backend/tests/test_checkpoint_resume.py
 import pytest
+import os
 from unittest.mock import patch, MagicMock, AsyncMock
 from app.core.persistence import CheckpointManager
 from app.agents.state import AgentState

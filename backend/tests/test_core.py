@@ -1,5 +1,6 @@
 # tests/test_core.py
 import pytest
+import os
 import asyncio
 from unittest.mock import AsyncMock, patch, MagicMock
 from app.core.persistence import AsyncRedisSaver

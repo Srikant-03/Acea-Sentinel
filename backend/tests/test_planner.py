@@ -1,5 +1,6 @@
 # backend/tests/test_planner.py
 import pytest
+import os
 from unittest.mock import patch, MagicMock, AsyncMock
 from app.agents.planner import PlannerAgent, get_planner_agent
 from app.agents.state import StepAction, RiskLevel

@@ -1,5 +1,6 @@
 # backend/tests/test_planner_integration.py
 import pytest
+import os
 from unittest.mock import patch, MagicMock, AsyncMock
 from app.agents.state import AgentState, ExecutionPlan
 from app.core.orchestrator import planner_node, builder

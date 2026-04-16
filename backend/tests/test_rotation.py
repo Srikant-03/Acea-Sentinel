@@ -1,5 +1,6 @@
 
 import pytest
+import os
 from unittest.mock import MagicMock, patch, AsyncMock
 from app.core.local_model import HybridModelClient
 from app.core.key_manager import KeyManager

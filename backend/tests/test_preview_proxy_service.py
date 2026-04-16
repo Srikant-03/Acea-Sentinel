@@ -1,4 +1,5 @@
 import pytest
+import os
 from unittest.mock import AsyncMock
 
 from app.services.preview_proxy_service import PreviewProxyService, PreviewSession

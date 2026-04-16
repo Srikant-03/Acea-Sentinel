@@ -4,6 +4,7 @@ Tests for DiagnosticianAgent, strategy dispatch, and integration with orchestrat
 """
 
 import pytest
+import os
 import json
 from unittest.mock import AsyncMock, MagicMock, patch
 

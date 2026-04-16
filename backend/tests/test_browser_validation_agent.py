@@ -3,6 +3,7 @@
 # Tests Playwright-based UI validation: interactivity, accessibility, performance, SEO
 
 import pytest
+import os
 import asyncio
 from unittest.mock import Mock, patch, AsyncMock
 from app.agents.browser_validation_agent import BrowserValidationAgent

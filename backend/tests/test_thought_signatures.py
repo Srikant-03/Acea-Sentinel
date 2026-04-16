@@ -1,5 +1,6 @@
 
 import pytest
+import os
 from unittest.mock import AsyncMock, MagicMock, patch
 from app.agents.state import AgentState, ThoughtSignature, ExecutionPlan
 from app.core.thought_signature import SignatureGenerator

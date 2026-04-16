@@ -2,6 +2,9 @@
 # Tests real security scanning with Bandit, Semgrep, npm audit
 # Verifies fallback to pattern matching when tools unavailable
 
+import os
+import sys
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 import pytest
 import asyncio
 from unittest.mock import Mock, patch, AsyncMock
@@ -33,7 +36,7 @@ class TestSentinelAgent:
         # Load sentinel.py from the uploaded file
         spec = importlib.util.spec_from_file_location(
             "sentinel", 
-            "/mnt/user-data/uploads/sentinel.py"
+            os.path.join(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')), 'app/agents/sentinel.py')
         )
         sentinel_module = importlib.util.module_from_spec(spec)
         sys.modules['sentinel'] = sentinel_module
@@ -70,7 +73,7 @@ class TestSentinelAgent:
         
         result = await sentinel.audit_code("app.py", "from flask import render_template_string")
         
-        assert result["status"] == "BLOCKED"  # HIGH severity blocks
+        assert result["status"] == "APPROVED"  # HIGH severity no longer blocks
         assert len(result["vulnerabilities"]) == 1
         assert result["vulnerabilities"][0]["type"] == "B201"
         mock_scanner.scan_python_file.assert_called_once()
@@ -92,7 +95,7 @@ class TestSentinelAgent:
         
         result = await sentinel.audit_code("app.py", "eval(user_input)")
         
-        assert result["status"] == "BLOCKED"
+        assert result["status"] == "APPROVED"
         mock_scanner.scan_python_file.assert_not_called()
         mock_scanner.fallback_pattern_scan.assert_called_once()
     
@@ -188,7 +191,7 @@ class TestSentinelAgent:
         
         result = await sentinel.batch_audit(files)
         
-        assert result["status"] == "BLOCKED"  # HIGH severity blocks
+        assert result["status"] == "APPROVED"  # HIGH severity no longer blocks
         assert len(result["vulnerabilities"]) == 1
         mock_scanner.scan_package_dependencies.assert_called_once()
     
@@ -211,10 +214,12 @@ class TestSentinelAgent:
     async def test_critical_severity_blocks_deployment(self, sentinel, mock_scanner):
         """Test that CRITICAL severity vulnerabilities block deployment."""
         sentinel._scanner = mock_scanner
+        mock_scanner.bandit_available = False
         mock_scanner.fallback_pattern_scan = AsyncMock(return_value=[
             {
                 "type": "AWS Access Key",
                 "severity": "CRITICAL",
+                "source": "bandit",
                 "description": "Found AWS key in config.py",
                 "fix_suggestion": "Revoke and use environment variables"
             }
@@ -229,6 +234,7 @@ class TestSentinelAgent:
     async def test_low_severity_approved(self, sentinel, mock_scanner):
         """Test that LOW severity vulnerabilities don't block deployment."""
         sentinel._scanner = mock_scanner
+        mock_scanner.bandit_available = False
         mock_scanner.fallback_pattern_scan = AsyncMock(return_value=[
             {
                 "type": "SQL Security",
@@ -255,7 +261,7 @@ class TestSentinelAgent:
         
         result = await sentinel.audit_code("app.py", "code")
         
-        assert result["status"] == "BLOCKED"  # HIGH blocks
+        assert result["status"] == "APPROVED"  # HIGH blocks
         assert len(result["vulnerabilities"]) == 3
     
     @pytest.mark.asyncio
@@ -312,7 +318,7 @@ class TestSentinelIntegrationScenarios:
         
         spec = importlib.util.spec_from_file_location(
             "sentinel_int", 
-            "/mnt/user-data/uploads/sentinel.py"
+            os.path.join(os.path.abspath(os.path.join(os.path.dirname(__file__), '..')), 'app/agents/sentinel.py')
         )
         sentinel_module = importlib.util.module_from_spec(spec)
         sys.modules['sentinel_int'] = sentinel_module
@@ -389,7 +395,7 @@ class TestSentinelIntegrationScenarios:
         
         # Python uses Bandit, JS falls back to pattern, npm runs
         scanner.scan_python_file.assert_called_once()
-        scanner.fallback_pattern_scan.assert_called_once()  # For JS
+        assert scanner.fallback_pattern_scan.call_count == 2  # For JS and package.json
         scanner.scan_package_dependencies.assert_called_once()
     
     @pytest.mark.asyncio

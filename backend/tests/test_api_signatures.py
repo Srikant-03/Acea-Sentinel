@@ -1,5 +1,6 @@
 
 import pytest
+import os
 from httpx import AsyncClient, ASGITransport
 from app.main import app
 from app.agents.state import ThoughtSignature
