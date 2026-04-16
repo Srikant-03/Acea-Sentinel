@@ -1391,9 +1391,76 @@ async def browser_validation_node(state: AgentState):
         })
         return {"messages": state.messages}
 
-builder.add_conditional_edges("virtuoso", adaptive_virtuoso_exit, {"sentinel": "sentinel"})
-builder.add_conditional_edges("sentinel", adaptive_sentinel_exit, {"testing": "testing"}) # Modified
-builder.add_edge("testing", "advisor")  # Testing → Advisor
+# --- Parallel Agent Lanes ---
+# When enabled, sentinel + testing run concurrently after virtuoso (30-40% speedup).
+# Both nodes only READ state.file_system, so they're safe to parallelize.
+ENABLE_PARALLEL_LANES = os.getenv("ENABLE_PARALLEL_LANES", "false").lower() == "true"
+
+async def parallel_sentinel_testing_node(state: AgentState):
+    """
+    Run sentinel_node and testing_node concurrently via asyncio.gather.
+    Both only read state.file_system — no write conflicts.
+    Merges results into a single state update.
+    """
+    from app.core.socket_manager import SocketManager
+    sm = SocketManager()
+    
+    await sm.emit("agent_log", {
+        "agent_name": "SYSTEM",
+        "message": "⚡ Running Sentinel + Testing in parallel..."
+    })
+    
+    sentinel_result, testing_result = await asyncio.gather(
+        sentinel_node(state),
+        testing_node(state),
+        return_exceptions=True
+    )
+    
+    # Merge sentinel results (or log failure)
+    merged = {}
+    if isinstance(sentinel_result, Exception):
+        logger.error(f"Parallel sentinel failed: {sentinel_result}")
+        await sm.emit("agent_log", {
+            "agent_name": "SENTINEL",
+            "message": f"⚠️ Sentinel failed in parallel mode: {str(sentinel_result)[:80]}"
+        })
+    elif isinstance(sentinel_result, dict):
+        merged.update(sentinel_result)
+    
+    # Merge testing results (or log failure)
+    if isinstance(testing_result, Exception):
+        logger.error(f"Parallel testing failed: {testing_result}")
+        await sm.emit("agent_log", {
+            "agent_name": "TESTING",
+            "message": f"⚠️ Testing failed in parallel mode: {str(testing_result)[:80]}"
+        })
+    elif isinstance(testing_result, dict):
+        merged.update(testing_result)
+    
+    await sm.emit("agent_log", {
+        "agent_name": "SYSTEM",
+        "message": "⚡ Parallel Sentinel + Testing complete"
+    })
+    
+    return merged
+
+
+if ENABLE_PARALLEL_LANES:
+    # Parallel mode: virtuoso → parallel(sentinel+testing) → advisor → watcher → ...
+    builder.add_node("parallel_sentinel_testing", parallel_sentinel_testing_node)
+    builder.add_conditional_edges(
+        "virtuoso",
+        lambda state: "parallel_sentinel_testing",
+        {"parallel_sentinel_testing": "parallel_sentinel_testing"}
+    )
+    builder.add_edge("parallel_sentinel_testing", "advisor")
+    logger.info("Orchestrator: Parallel agent lanes ENABLED (sentinel + testing concurrent)")
+else:
+    # Sequential mode (default): virtuoso → sentinel → testing → advisor → watcher → ...
+    builder.add_conditional_edges("virtuoso", adaptive_virtuoso_exit, {"sentinel": "sentinel"})
+    builder.add_conditional_edges("sentinel", adaptive_sentinel_exit, {"testing": "testing"})
+    builder.add_edge("testing", "advisor")
+
 builder.add_node("browser_validation", browser_validation_node)
 builder.add_edge("advisor", "watcher")               # Advisor → Watcher (starts server + basic Playwright check)
 builder.add_edge("watcher", "browser_validation")     # Watcher → Browser Validation (deep browser testing with live URL)

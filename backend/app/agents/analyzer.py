@@ -42,12 +42,11 @@ class AnalyzerAgent:
             Analysis dict with structure, dependencies, recommendations
         """
         from app.core.HybridModelClient import HybridModelClient
-        from app.core.key_manager import KeyManager
-        from app.core.config import settings
+        from app.core.key_manager import get_shared_key_manager
         
-        # Initialize client - handle case where keys might be missing in tests
+        # Use shared key pool — exhausted keys are tracked globally across all agents
         try:
-            key_manager = KeyManager(settings.api_keys_list)
+            key_manager = get_shared_key_manager()
             client = HybridModelClient(key_manager)
         except Exception as e:
             logger.warning(f"Failed to initialize AI client: {e}")

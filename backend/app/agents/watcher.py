@@ -62,13 +62,10 @@ class WatcherAgent:
         if self._vision_client is None:
             try:
                 from app.core.HybridModelClient import HybridModelClient
-                from app.core.key_manager import KeyManager
-                import os
+                from app.core.key_manager import get_shared_key_manager
                 
-                api_keys = os.getenv("GEMINI_API_KEYS", "").split(",")
-                if api_keys and api_keys[0]:
-                    key_manager = KeyManager(api_keys)
-                    self._vision_client = HybridModelClient(key_manager)
+                key_manager = get_shared_key_manager()
+                self._vision_client = HybridModelClient(key_manager)
             except Exception as e:
                 print(f"Warning: Could not initialize vision client: {e}")
         return self._vision_client
