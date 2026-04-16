@@ -1,6 +1,5 @@
 "use client"
 
-import { motion, useAnimation } from "framer-motion"
 import { useEffect, useState, useRef } from "react"
 import { cn } from "@/lib/utils"
 
@@ -13,7 +12,7 @@ export function PerimeterWalker({ videos, className }: PerimeterWalkerProps) {
     const containerRef = useRef<HTMLDivElement>(null)
     const [dimensions, setDimensions] = useState({ width: 0, height: 0 })
     const requestRef = useRef<number | null>(null)
-    const [entities, setEntities] = useState<any[]>([])
+    const [entities, setEntities] = useState<Array<{x: number, y: number, rotate: number, video?: string}>>([])
 
     // Physics constants
     const SPEED = 80 // pixels per second
@@ -52,13 +51,12 @@ export function PerimeterWalker({ videos, className }: PerimeterWalkerProps) {
             const loopDuration = (totalPerimeter / SPEED) * 1000 // ms
             const globalProgress = (time % loopDuration) / loopDuration
 
-            const newEntities = Array.from({ length: 6 }).map((_, i) => { videoSrc: videos[i % videos.length] || "" })
 
             // Map entities
             const calculated = Array.from({ length: ENTITY_COUNT }).map((_, i) => {
                 // Offset each entity evenly
                 const offset = i / ENTITY_COUNT
-                let progress = (globalProgress + offset) % 1
+                const progress = (globalProgress + offset) % 1
 
                 // Determine position based on progress
                 // Segments normalized: 
@@ -70,7 +68,7 @@ export function PerimeterWalker({ videos, className }: PerimeterWalkerProps) {
                 const rightEnd = (paramW + paramH) / totalPerimeter
                 const bottomEnd = (2 * paramW + paramH) / totalPerimeter
 
-                let x = 0, y = 0, rotate = 0, scaleX = 1
+                let x = 0, y = 0, rotate = 0
 
                 if (progress < topEnd) {
                     // Top Edge (Moving Right)
@@ -90,7 +88,7 @@ export function PerimeterWalker({ videos, className }: PerimeterWalkerProps) {
                     x = w - INSET - (localP * paramW)
                     y = h - INSET
                     rotate = 180
-                    scaleX = 1 // Already rotated 180, so it's upside down. If we want head-inside, this is correct for "wall walking"
+                    // Already rotated 180, so it's upside down. If we want head-inside, this is correct for "wall walking"
                 } else {
                     // Left Edge (Moving Up)
                     const localP = (progress - bottomEnd) / (paramH / totalPerimeter)

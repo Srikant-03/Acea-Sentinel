@@ -1,4 +1,4 @@
-import { History, Play, Pause, SkipBack, SkipForward } from "lucide-react"
+import { History, SkipBack, SkipForward } from "lucide-react"
 import { AgentState } from "@/lib/events"
 
 interface TimeTravelProps {

@@ -54,8 +54,8 @@ export interface CheckpointSaved {
 export interface TraceLog {
     run_id: string;
     step: string;
-    inputs: any;
-    outputs: any;
+    inputs: unknown;
+    outputs: unknown;
 }
 export type AgentsState = Record<AgentName, AgentStatus>;
 

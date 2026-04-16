@@ -1,7 +1,7 @@
 import { BarChart, Zap, Layers, Cpu } from "lucide-react"
 
 interface MetricsDashboardProps {
-    data: any; // Flexible for now
+    data?: { steps?: number; latency?: number; tokens?: number } | null;
 }
 
 export function MetricsDashboard({ data }: MetricsDashboardProps) {

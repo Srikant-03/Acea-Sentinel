@@ -22,24 +22,24 @@ export interface AgentState {
     retry_count: number;
 
     // Artifacts
-    blueprint?: any;
+    blueprint?: unknown;
     file_system: Record<string, string>;
 
     // Validation states
-    security_report?: any;
-    visual_report?: any;
-    test_results?: any;
-    deployment_plan?: any;
+    security_report?: unknown;
+    visual_report?: unknown;
+    test_results?: unknown;
+    deployment_plan?: unknown;
     screenshot_paths?: Record<number, string>;
 
     // Reasoning & provenance
     thought_signature?: string;
-    thought_signatures?: any[];
+    thought_signatures?: unknown[];
     reasoning_history?: Array<Record<string, string>>;
     prior_context?: string;
 
     // Planning
-    execution_plan?: any[];
+    execution_plan?: unknown[];
     current_step_id?: string;
 
     // Git integration
@@ -47,17 +47,17 @@ export interface AgentState {
     repo_path?: string;
     feature_branch?: string;
     current_branch?: string;
-    commit_history?: any[];
+    commit_history?: unknown[];
     initial_commit?: string;
 
     // QA
-    issues?: any[];
-    analysis?: any;
+    issues?: unknown[];
+    analysis?: unknown;
 }
 
 export type Event =
     | { type: "log"; text: string; agent?: string; timestamp?: string }
     | { type: "status"; agent: string; status: "idle" | "running" | "success" | "error" }
     | { type: "state_update"; state: AgentState }
-    | { type: "agent_log"; agent_name: string; message: string; metadata?: any }
-    | { type: "metrics"; data: any };
+    | { type: "agent_log"; agent_name: string; message: string; metadata?: unknown }
+    | { type: "metrics"; data: unknown };

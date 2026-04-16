@@ -21,7 +21,6 @@ export function SystemLaneWalker({ entities, className }: SystemLaneWalkerProps)
 
     // State for the single active walker
     const [activeWalker, setActiveWalker] = useState<{ x: number, data: WalkerEntity } | null>(null)
-    const [isHovered, setIsHovered] = useState(false)
 
     // Animation state ref (mutable to avoid re-renders for logic)
     const state = useRef({
@@ -107,8 +106,6 @@ export function SystemLaneWalker({ entities, className }: SystemLaneWalkerProps)
                         transform: `translateX(${activeWalker.x}px)`,
                         width: `${WALKER_WIDTH}px`
                     }}
-                    onMouseEnter={() => setIsHovered(true)}
-                    onMouseLeave={() => setIsHovered(false)}
                 >
                     {/* Tooltip - Appears on Hover - NO Background Glow */}
                     <div className={cn(
@@ -116,7 +113,7 @@ export function SystemLaneWalker({ entities, className }: SystemLaneWalkerProps)
                         "flex flex-col items-center gap-0.5"
                     )}>
                         <span className="text-[10px] font-bold text-cyan-400 uppercase tracking-wider">{activeWalker.data.name}</span>
-                        <span className="text-[9px] text-slate-400 italic">"{activeWalker.data.intro}"</span>
+                        <span className="text-[9px] text-slate-400 italic">&quot;{activeWalker.data.intro}&quot;</span>
                         {/* Tooltip Arrow */}
                         <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-black/95 border-r border-b border-white/10 rotate-45" />
                     </div>

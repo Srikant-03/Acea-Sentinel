@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { Monitor, Play, Pause, Clock, AlertTriangle, Loader2 } from "lucide-react"
+import { Monitor, Play, Clock, AlertTriangle, Loader2 } from "lucide-react"
 
 interface StudioModeToggleProps {
     projectId: string
@@ -13,7 +13,6 @@ interface StudioModeToggleProps {
 }
 
 export function StudioModeToggle({
-    projectId,
     isActive,
     timeRemaining = 0,
     onActivate,

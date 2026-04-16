@@ -94,7 +94,7 @@ export function AgentStage({ logs, className, agents = {}, browserTestResults, a
             vx: (Math.random() - 0.5) * SPEED,
             vy: (Math.random() - 0.5) * SPEED
         }))
-        setMounted(true)
+        setTimeout(() => setMounted(true), 0)
     }, [])
 
     // PHYSICS LOOP
@@ -130,8 +130,8 @@ export function AgentStage({ logs, className, agents = {}, browserTestResults, a
                 vy += (Math.random() - 0.5) * WANDER_STRENGTH
 
                 // 4. Update Position
-                let newX = x + vx
-                let newY = y + vy
+                const newX = x + vx
+                const newY = y + vy
 
                 // 5. Bounds Check (Bounce)
                 if (newX < BOUNDS_PADDING || newX > 100 - BOUNDS_PADDING) vx = -vx

@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import { LogEntry } from "@/types/socket"
-import { Terminal } from "lucide-react"
+
 import { cn } from "@/lib/utils"
 
 interface LiveFeedProps {

@@ -1,9 +1,9 @@
-import { Terminal, ArrowDown } from "lucide-react"
+import { Terminal } from "lucide-react"
 import { useEffect, useRef } from "react"
-import { Event } from "@/lib/events" // Correct import path
+import { LogEntry } from "@/types/socket"
 
 interface LogPanelProps {
-    logs: any[]; // Changed to any for flexibility, ideally strictly typed but keeping compatible with existing page state
+    logs: LogEntry[];
 }
 
 export function LogPanel({ logs }: LogPanelProps) {
@@ -48,7 +48,7 @@ export function LogPanel({ logs }: LogPanelProps) {
                         <span className="text-[10px] uppercase tracking-widest">Awaiting Transmission...</span>
                     </div>
                 ) : (
-                    logs.map((log: any, i) => ( // Using any for compatibility with existing page state
+                    logs.map((log, i) => ( 
                         <div key={i} className="flex gap-3 group hover:bg-white/5 py-0.5 px-2 rounded -mx-2 transition-colors">
                             <span className="text-zinc-600 shrink-0 text-[10px] w-14">{formatTimestamp(log.timestamp)}</span>
                             <span className={`
