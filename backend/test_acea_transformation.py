@@ -17,7 +17,7 @@ FAILED = 0
 ERRORS = []
 
 def test(name, condition, detail=""):
-    global PASSED, FAILED, ERRORS
+    global PASSED, FAILED
     if condition:
         PASSED += 1
         print(f"  ✅ {name}")
