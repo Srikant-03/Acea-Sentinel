@@ -273,7 +273,7 @@ export default function WarRoomClient() {
                                             projectId={ws.projectId || undefined}
                                             previewUrl={ws.previewUrl || undefined}
                                             studioUrl={ws.vscodeUrl || undefined}
-                                            techStack={ws.previewTechStack}
+
                                             isLoading={ws.isLoadingPreview}
                                             loadingStage={ws.loadingStage}
                                             onClose={() => {

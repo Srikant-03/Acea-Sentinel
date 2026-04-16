@@ -40,6 +40,7 @@ export interface BrowserTestReport {
 interface TestResult {
     status: string
     issues: string[]
+    interaction_log?: string[]
     [key: string]: unknown
 }
 

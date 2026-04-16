@@ -59,9 +59,7 @@ export function PreviewPanel({
         ? "fixed inset-0 z-50 bg-slate-950"
         : "h-full w-full"
 
-    const panelClasses = isFullscreen
-        ? "fixed inset-0 z-50 bg-slate-950"
-        : "h-full w-full"
+
 
     const handleRefresh = () => {
         setIframeKey(prev => prev + 1)

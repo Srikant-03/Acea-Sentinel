@@ -3,6 +3,7 @@
 import { socket } from "@/lib/socket"
 import { authFetch } from "@/lib/auth"
 import type { LogLevel } from "@/types/socket"
+import type { BrowserTestReport, TestProgress } from "@/components/preview/BrowserTestResults"
 
 interface UseWarRoomActionsProps {
     projectId: string | null
@@ -26,9 +27,9 @@ interface UseWarRoomActionsProps {
     setActiveTab: (v: 'codebase' | 'preview') => void
     setShowFullScreenVSCode: (v: boolean) => void
     setShowWelcomeBanner: (v: boolean) => void
-    setBrowserTestResults: (v: unknown) => void
+    setBrowserTestResults: (v: BrowserTestReport | null) => void
     setBrowserTestRunning: (v: boolean) => void
-    setBrowserTestProgress: (v: unknown) => void
+    setBrowserTestProgress: (v: TestProgress | null) => void
 }
 
 /**
