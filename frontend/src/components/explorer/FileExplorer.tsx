@@ -29,7 +29,6 @@ interface FileContextMenu {
 }
 
 export default function FileExplorer({
-    projectId,
     files,
     onFileSelect,
     onFileCreate,

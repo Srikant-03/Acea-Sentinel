@@ -4,7 +4,7 @@ import { useState } from "react"
 import { motion, AnimatePresence } from "framer-motion"
 import { cn } from "@/lib/utils"
 import type { BrowserTestReport } from "@/components/preview/BrowserTestResults"
-import { CheckCircle2, AlertTriangle, XCircle, Activity, Brain } from "lucide-react"
+import { CheckCircle2, XCircle, Activity, Brain } from "lucide-react"
 
 export interface AgentConfig {
     name: string
@@ -186,6 +186,7 @@ export function AgentEntity({ agent, thought, position, className, status = 'idl
 
                 <div className="w-full h-full relative rounded-full overflow-hidden">
                     {agent.video.endsWith('.gif') ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
                         <img
                             src={agent.video}
                             alt={agent.name}

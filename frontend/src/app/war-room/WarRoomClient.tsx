@@ -2,14 +2,12 @@
 
 import React, { useMemo, useState, useTransition } from "react"
 import { AgentStage } from "@/components/war-room/AgentStage"
-import { LiveFeed } from "@/components/war-room/LiveFeed"
 import { SystemLaneWalker } from "@/components/war-room/SystemLaneWalker"
 import {
-    Brain, Code, Shield, Eye, Database, Rocket, Laptop, X,
-    Play, Square, Bug, Download, FileText, Wand2, Zap, Radio, Layout, Podcast, Monitor, Clock
+    Code, Eye, Laptop, X,
+    Play, Square, Bug, Download, FileText, Zap, Layout, Podcast, Monitor, Clock
 } from "lucide-react"
 import { signOut } from "next-auth/react"
-import { socket } from "@/lib/socket"
 import FileExplorer from "@/components/explorer/FileExplorer"
 import { CodeEditor } from "@/components/ide/CodeEditor"
 import { PreviewPanel } from "@/components/preview/PreviewPanel"
@@ -44,7 +42,7 @@ export default function WarRoomClient() {
         projectId: ws.projectId,
         addLog: ws.addLog,
         setIsProcessing: ws.setIsProcessing,
-        setLogs: (() => {}) as any, // logs are managed by socket hook
+        setLogs: (() => {}) as React.Dispatch<React.SetStateAction<import("@/types/socket").LogEntry[]>>, // logs are managed by socket hook
         setShowIDE: ws.setShowIDE,
         setFiles: ws.setFiles,
         setFileList: ws.setFileList,

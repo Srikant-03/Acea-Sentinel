@@ -1,7 +1,6 @@
 "use client"
 
-import { Folder, FileCode, ChevronRight, ChevronDown } from "lucide-react"
-import { useState } from "react"
+import { FileCode } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 interface FileExplorerProps {

@@ -15,14 +15,12 @@ interface TerminalTab {
 }
 
 interface MultiTabTerminalProps {
-    projectId: string;
     websocketUrl?: string;
     onCommand?: (command: string) => void;
     readOnly?: boolean;
 }
 
 export default function MultiTabTerminal({
-    projectId,
     websocketUrl,
     onCommand,
     readOnly = false
@@ -90,7 +88,7 @@ export default function MultiTabTerminal({
     // Initialize first terminal
     useEffect(() => {
         if (tabs.length === 0) {
-            createTerminalTab('Main');
+            setTimeout(() => createTerminalTab('Main'), 0);
         }
     }, [tabs.length, createTerminalTab]);
 
@@ -181,13 +179,18 @@ export default function MultiTabTerminal({
             });
 
             if (mainTab) {
-                setTabs([mainTab]);
-                setActiveTabId(mainTab.id);
+                setTimeout(() => {
+                    setTabs([mainTab]);
+                    setActiveTabId(mainTab.id);
+                }, 0);
             } else if (tabs.length > 0) {
-                setTabs([]);
-                setActiveTabId(null);
+                setTimeout(() => {
+                    setTabs([]);
+                    setActiveTabId(null);
+                }, 0);
             }
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [readOnly]);
 
     // Handle keyboard input
@@ -267,12 +270,7 @@ export default function MultiTabTerminal({
         }
     };
 
-    // Rename a tab
-    const renameTab = (tabId: string, newName: string) => {
-        setTabs(prev => prev.map(t =>
-            t.id === tabId ? { ...t, name: newName } : t
-        ));
-    };
+
 
     return (
         <div style={styles.container}>

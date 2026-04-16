@@ -68,7 +68,7 @@ export function AgentStage({ logs, className, agents = {}, browserTestResults, a
         const matchedAgent = AGENTS.find(a => a.name === mappedName)
 
         if (matchedAgent) {
-            setThoughts(prev => ({ ...prev, [matchedAgent.name]: latestLog.message }))
+            setTimeout(() => setThoughts(prev => ({ ...prev, [matchedAgent.name]: latestLog.message })), 0)
             if (timeouts.current[matchedAgent.name]) clearTimeout(timeouts.current[matchedAgent.name])
             timeouts.current[matchedAgent.name] = setTimeout(() => {
                 setThoughts(prev => {

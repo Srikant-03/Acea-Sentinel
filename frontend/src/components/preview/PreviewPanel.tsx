@@ -10,7 +10,6 @@ interface PreviewPanelProps {
     projectId?: string
     previewUrl?: string  // E2B sandbox URL for preview mode
     studioUrl?: string   // noVNC URL for studio mode
-    techStack?: string
     mode?: PreviewMode
     onClose?: () => void
     isLoading?: boolean
@@ -31,7 +30,6 @@ export function PreviewPanel({
     projectId,
     previewUrl,
     studioUrl,
-    techStack,
     mode = "preview",
     onClose,
     isLoading = false,
@@ -61,12 +59,9 @@ export function PreviewPanel({
         ? "fixed inset-0 z-50 bg-slate-950"
         : "h-full w-full"
 
-    // Generate semantic URL from raw E2B URL
-    const getSemanticUrl = (rawUrl: string | undefined): string => {
-        if (!rawUrl) return "/"
-        // Hide the raw sandbox URL and show friendly path
-        return displayPath
-    }
+    const panelClasses = isFullscreen
+        ? "fixed inset-0 z-50 bg-slate-950"
+        : "h-full w-full"
 
     const handleRefresh = () => {
         setIframeKey(prev => prev + 1)
@@ -295,7 +290,7 @@ export function PreviewPanel({
                             <>
                                 <Monitor className="w-12 h-12 mb-4 text-purple-600/50" />
                                 <p>Studio Mode not active</p>
-                                <p className="text-sm mt-1">Click "Studio" to start a desktop environment</p>
+                                <p className="text-sm mt-1">Click &quot;Studio&quot; to start a desktop environment</p>
                             </>
                         ) : (
                             <>

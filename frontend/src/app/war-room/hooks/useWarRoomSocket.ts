@@ -8,7 +8,6 @@ import type {
     AgentLog,
     AgentStatusUpdate,
     MissionComplete,
-    CheckpointSaved,
     LogEntry,
     LogLevel
 } from "@/types/socket"
@@ -45,6 +44,7 @@ interface UseWarRoomSocketReturn {
     sandboxId: string | null
     setSandboxId: (v: string | null) => void
     previewTechStack: string
+    setPreviewTechStack: (v: string) => void
     isLoadingPreview: boolean
     setIsLoadingPreview: (v: boolean) => void
     loadingStage: string
@@ -162,18 +162,18 @@ export function useWarRoomSocket(): UseWarRoomSocketReturn {
             const res = await authFetch(`/api/projects/${id}/files`)
             const data = await res.json()
             setFiles(data); setFileList(Object.keys(data).sort())
-            if (Object.keys(data).length > 0) setSelectedFileFromList(Object.keys(data).sort()[0])
+            if (Object.keys(data).length > 0) setSelectedFileFromList()
         } catch (e) { console.error(e) }
     }
 
     // Helper to set first file (doesn't need external state)
-    const setSelectedFileFromList = (_file: string) => {
+    const setSelectedFileFromList = () => {
         // This is handled by the page component via files state
     }
 
     // --- SOCKET EFFECT ---
     useEffect(() => {
-        setMounted(true)
+        setTimeout(() => setMounted(true), 0)
         socket.connect()
 
         socket.on("connect", () => addLog("SYSTEM", "Connected to ACEA Core Uplink", "success"))
@@ -207,7 +207,7 @@ export function useWarRoomSocket(): UseWarRoomSocketReturn {
         socket.on("artifact_report", (data: { name: string }) => {
             addLog("SYSTEM", `New Artifact: ${data.name}`, "success")
         })
-        socket.on("checkpoint_saved", (_data: CheckpointSaved) => {
+        socket.on("checkpoint_saved", () => {
             // Optional: visual indicator of auto-save
         })
         socket.on("execution_log", (data: { log?: string }) => {
@@ -296,6 +296,7 @@ export function useWarRoomSocket(): UseWarRoomSocketReturn {
             socket.off("preview_test_complete")
             socket.disconnect()
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
     return {
@@ -304,7 +305,7 @@ export function useWarRoomSocket(): UseWarRoomSocketReturn {
         executionStatus, setExecutionStatus, executionLogs, setExecutionLogs,
         showPreview, setShowPreview, previewUrl, setPreviewUrl,
         vscodeUrl, setVscodeUrl, sandboxId, setSandboxId,
-        previewTechStack, isLoadingPreview, setIsLoadingPreview,
+        previewTechStack, setPreviewTechStack, isLoadingPreview, setIsLoadingPreview,
         loadingStage, setLoadingStage,
         showFullScreenVSCode, setShowFullScreenVSCode,
         showWelcomeBanner, setShowWelcomeBanner,

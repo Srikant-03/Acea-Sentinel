@@ -8,7 +8,7 @@ interface UseWarRoomActionsProps {
     projectId: string | null
     addLog: (agent: string, message: string, type: LogLevel) => void
     setIsProcessing: (v: boolean) => void
-    setLogs: React.Dispatch<React.SetStateAction<any[]>>
+    setLogs: React.Dispatch<React.SetStateAction<import("@/types/socket").LogEntry[]>>
     setShowIDE: (v: boolean) => void
     setFiles: React.Dispatch<React.SetStateAction<Record<string, string>>>
     setFileList: React.Dispatch<React.SetStateAction<string[]>>
@@ -26,9 +26,9 @@ interface UseWarRoomActionsProps {
     setActiveTab: (v: 'codebase' | 'preview') => void
     setShowFullScreenVSCode: (v: boolean) => void
     setShowWelcomeBanner: (v: boolean) => void
-    setBrowserTestResults: (v: any) => void
+    setBrowserTestResults: (v: unknown) => void
     setBrowserTestRunning: (v: boolean) => void
-    setBrowserTestProgress: (v: any) => void
+    setBrowserTestProgress: (v: unknown) => void
 }
 
 /**
@@ -38,7 +38,7 @@ interface UseWarRoomActionsProps {
 export function useWarRoomActions({
     projectId, addLog, setIsProcessing, setLogs, setShowIDE,
     setFiles, setFileList, setSelectedFile, selectedFile,
-    executionStatus, setExecutionStatus, setIsLoadingPreview, setLoadingStage,
+    setExecutionStatus, setIsLoadingPreview, setLoadingStage,
     setShowPreview, setVscodeUrl, setSandboxId, setPreviewUrl,
     setExecutionLogs, setActiveTab, setShowFullScreenVSCode,
     setShowWelcomeBanner, setBrowserTestResults, setBrowserTestRunning, setBrowserTestProgress,
@@ -51,7 +51,7 @@ export function useWarRoomActions({
             const data = await res.json()
             setFiles(data); setFileList(Object.keys(data).sort())
             if (Object.keys(data).length > 0) setSelectedFile(Object.keys(data).sort()[0])
-        } catch (e) { console.error(e) }
+        } catch { console.error('Failed to fetch files') }
     }
 
     const startMission = (prompt: string, techStack: string) => {
@@ -99,7 +99,7 @@ export function useWarRoomActions({
                 setShowPreview(false)
                 addLog('SYSTEM', 'No preview URL received', 'error')
             }
-        } catch (e) {
+        } catch {
             setExecutionStatus('error')
             setIsLoadingPreview(false)
             setShowPreview(false)
@@ -115,7 +115,7 @@ export function useWarRoomActions({
             try {
                 await authFetch(`/api/studio/${projectId}/sync`, { method: 'POST' })
                 addLog('SYSTEM', '✅ Files synced.', 'success')
-            } catch (e) {
+            } catch {
                 addLog('SYSTEM', '⚠️ Sync failed, stopping anyway...', 'warning')
             }
 
@@ -134,11 +134,11 @@ export function useWarRoomActions({
                 setSandboxId(null)
                 setActiveTab('codebase')
                 addLog('SYSTEM', '⏹️ Studio Mode stopped', 'warning')
-            } catch (e) {
+            } catch {
                 addLog('SYSTEM', 'Failed to stop execution', 'error')
             }
-        } catch (e) {
-            console.error(e)
+        } catch {
+            console.error('Failed to stop studio')
         }
     }
 
@@ -154,7 +154,7 @@ export function useWarRoomActions({
             } else {
                 addLog('TESTER', 'No issues detected in logs', 'success')
             }
-        } catch (e) {
+        } catch {
             addLog('SYSTEM', 'Debug analysis failed', 'error')
         }
     }
@@ -175,7 +175,7 @@ export function useWarRoomActions({
                 addLog('DOCUMENTER', 'README.md generated successfully', 'success')
                 fetchProjectFiles(projectId)
             }
-        } catch (e) {
+        } catch {
             addLog('SYSTEM', 'Documentation generation failed', 'error')
         }
     }
@@ -197,7 +197,7 @@ export function useWarRoomActions({
                 setFiles(prev => ({ ...prev, [selectedFile]: data.updated_content }))
                 addLog('SYSTEM', `File updated: ${selectedFile}`, 'success')
             }
-        } catch (e) {
+        } catch {
             addLog('SYSTEM', 'AI edit failed', 'error')
         }
     }
@@ -220,7 +220,7 @@ export function useWarRoomActions({
             } else {
                 addLog('SYSTEM', 'Failed to delete file', 'error')
             }
-        } catch (e) {
+        } catch {
             addLog('SYSTEM', 'Error deleting file', 'error')
         }
     }
@@ -237,7 +237,7 @@ export function useWarRoomActions({
         })
     }
 
-    const handleSendToFix = (errors: any[]) => {
+    const handleSendToFix = (errors: unknown[]) => {
         if (!projectId) return
         addLog('SYSTEM', `🔄 Sending ${errors.length} errors to self-healing…`, 'info')
         socket.emit('send_to_fix', {

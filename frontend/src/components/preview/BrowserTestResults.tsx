@@ -4,7 +4,7 @@ import { useState } from "react"
 import {
     X, ChevronDown, ChevronRight, AlertTriangle, CheckCircle2,
     XCircle, Eye, Gauge, Accessibility, Smartphone, Search, Send,
-    Loader2, Link, FileText, MousePointerClick
+    Loader2, FileText, MousePointerClick
 } from "lucide-react"
 
 interface BrowserTestResultsProps {
@@ -40,7 +40,7 @@ export interface BrowserTestReport {
 interface TestResult {
     status: string
     issues: string[]
-    [key: string]: any
+    [key: string]: unknown
 }
 
 const CATEGORY_META: Record<string, { icon: React.ReactNode; label: string; color: string }> = {
