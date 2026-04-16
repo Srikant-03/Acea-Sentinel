@@ -5,6 +5,7 @@ e2b-desktop
 fastapi
 google-genai
 httpx
+langchain-groq
 langgraph
 playwright>=1.40.0
 psycopg2-binary

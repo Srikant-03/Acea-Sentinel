@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, patch, MagicMock
 # Ensure backend directory is in path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from app.orchestrator import AgentState
+from app.agents.state import AgentState
 
 @pytest.mark.asyncio
 async def test_orchestrator_self_healing_loop():
@@ -24,7 +24,7 @@ async def test_orchestrator_self_healing_loop():
     # and instead write a "simulation" script that imports the *node functions* from orchestrator.py
     # and calls them in sequence to verify state transitions.
     
-    from app.orchestrator import virtuoso_node, watcher_node, router
+    from app.core.orchestrator import virtuoso_node, watcher_node, router
     
     # 1. Simulate Virtuoso (Pass)
     state = {
@@ -38,8 +38,8 @@ async def test_orchestrator_self_healing_loop():
     
     # Mock dependencies for virtuoso_node
     # Note: orchestrator.py instantiates agents at module level. We must patch THOSE instances.
-    with patch("app.orchestrator.write_project_files") as mock_write, \
-         patch("app.orchestrator.virtuoso_agent") as mock_v_instance:
+    with patch("app.core.orchestrator.write_project_files") as mock_write, \
+         patch("app.core.orchestrator.virtuoso_agent") as mock_v_instance:
          
         mock_v_instance.generate_from_blueprint = AsyncMock(return_value={"main.py": "print('hello')"})
         mock_v_instance.repair_files = AsyncMock(return_value={"main.py": "print('fixed')"})
@@ -54,7 +54,7 @@ async def test_orchestrator_self_healing_loop():
         state.update(new_state)
         
     # 2. Simulate Watcher returning ERROR
-    with patch("app.orchestrator.watcher_agent") as mock_w_instance:
+    with patch("app.core.orchestrator.watcher_agent") as mock_w_instance:
         mock_w_instance.run_and_verify_project = AsyncMock(return_value={
             "status": "FAIL",
             "errors": ["Some error"],
@@ -75,13 +75,13 @@ async def test_orchestrator_self_healing_loop():
     assert next_step == "virtuoso_fix"
     
     # 5. Simulate Loop Back to Virtuoso (Repair Mode)
-    from app.orchestrator import increment_iteration
+    from app.core.orchestrator import increment_iteration
     state.update(increment_iteration(state))
     assert state["iteration_count"] == 1
     
     # Run Virtuoso Again
-    with patch("app.orchestrator.write_project_files") as mock_write, \
-         patch("app.orchestrator.virtuoso_agent") as mock_v_instance:
+    with patch("app.core.orchestrator.write_project_files") as mock_write, \
+         patch("app.core.orchestrator.virtuoso_agent") as mock_v_instance:
          
         # Should call repair_files because errors exist and iteration > 0
         mock_v_instance.repair_files = AsyncMock(return_value={"main.py": "print('fixed')"})

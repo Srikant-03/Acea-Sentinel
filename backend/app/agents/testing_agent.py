@@ -13,6 +13,8 @@ from typing import Dict, List, Optional
 from app.agents.state import AgentState
 
 class TestingAgent:
+    __test__ = False
+
     def __init__(self):
         self.supported_frameworks = {
             "python": ["pytest", "unittest"],

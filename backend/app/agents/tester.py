@@ -7,6 +7,7 @@ from typing import Dict, List, Optional
 
 class TesterAgent:
     """Analyzes execution logs and provides debugging assistance."""
+    __test__ = False
     
     def __init__(self):
         pass
