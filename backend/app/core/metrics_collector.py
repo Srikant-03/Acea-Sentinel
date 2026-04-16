@@ -11,6 +11,12 @@ import logging
 from typing import Dict, Any, Optional, List
 from datetime import datetime
 
+try:
+    import psutil
+    _HAS_PSUTIL = True
+except ImportError:
+    _HAS_PSUTIL = False
+
 logger = logging.getLogger(__name__)
 
 
@@ -72,17 +78,76 @@ class MetricsCollector:
         })
     
     def summary(self) -> Dict[str, Any]:
-        """Get complete metrics summary."""
+        """Get complete metrics summary including real system stats."""
         total_elapsed = time.time() - self._start_time
         
-        return {
+        result = {
             "total_elapsed_seconds": round(total_elapsed, 2),
             "timers": {k: round(v, 2) for k, v in self._durations.items()},
             "counters": dict(self._counters),
             "gauges": dict(self._gauges),
             "events": self._events[-50:],  # Last 50 events
-            "collected_at": datetime.now().isoformat()
+            "collected_at": datetime.now().isoformat(),
+            "system": self.system_snapshot()
         }
+        return result
+    
+    @staticmethod
+    def system_snapshot() -> Dict[str, Any]:
+        """
+        Collect real system metrics via psutil.
+        Returns CPU%, memory, disk, and optional GPU info.
+        Gracefully degrades if psutil is unavailable.
+        """
+        if not _HAS_PSUTIL:
+            return {"available": False, "reason": "psutil not installed"}
+        
+        try:
+            cpu_percent = psutil.cpu_percent(interval=0.1)
+            mem = psutil.virtual_memory()
+            disk = psutil.disk_usage("/")
+            
+            snapshot = {
+                "available": True,
+                "cpu": {
+                    "percent": cpu_percent,
+                    "count": psutil.cpu_count(),
+                    "count_logical": psutil.cpu_count(logical=True),
+                },
+                "memory": {
+                    "total_gb": round(mem.total / (1024**3), 2),
+                    "used_gb": round(mem.used / (1024**3), 2),
+                    "percent": mem.percent,
+                },
+                "disk": {
+                    "total_gb": round(disk.total / (1024**3), 2),
+                    "used_gb": round(disk.used / (1024**3), 2),
+                    "percent": disk.percent,
+                },
+            }
+            
+            # GPU info (nvidia-smi via subprocess — optional)
+            try:
+                import subprocess
+                result = subprocess.run(
+                    ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total",
+                     "--format=csv,nounits,noheader"],
+                    capture_output=True, text=True, timeout=3
+                )
+                if result.returncode == 0:
+                    parts = result.stdout.strip().split(",")
+                    if len(parts) >= 3:
+                        snapshot["gpu"] = {
+                            "utilization_percent": float(parts[0].strip()),
+                            "memory_used_mb": float(parts[1].strip()),
+                            "memory_total_mb": float(parts[2].strip()),
+                        }
+            except (FileNotFoundError, subprocess.TimeoutExpired, Exception):
+                pass  # No GPU or nvidia-smi not available
+            
+            return snapshot
+        except Exception as e:
+            return {"available": False, "reason": str(e)}
     
     def to_dict(self) -> Dict[str, Any]:
         """Serialize for checkpoint persistence."""
